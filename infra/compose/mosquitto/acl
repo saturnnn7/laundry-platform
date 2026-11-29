@@ -1,0 +1,14 @@
+# Devices: the user name is the certificate CN, which equals the device id.
+pattern write v1/+/%u/telemetry
+pattern write v1/+/%u/event
+pattern write v1/+/%u/status
+pattern write v1/+/%u/cmd/ack
+pattern read v1/+/%u/cmd
+
+# Backend: reads every device channel, writes every command channel.
+user backend
+topic read v1/+/+/telemetry
+topic read v1/+/+/event
+topic read v1/+/+/status
+topic read v1/+/+/cmd/ack
+topic write v1/+/+/cmd

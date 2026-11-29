@@ -18,5 +18,27 @@ services:
       retries: 10
       start_period: 10s
 
+  mosquitto:
+    image: eclipse-mosquitto:2.0.23
+    ports:
+      - "${MQTT_BIND_ADDRESS:-127.0.0.1}:${MQTT_PORT:-8883}:8883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      # Run tools/gen-certs.ps1 first: a missing file is mounted as an empty directory.
+      # Only these three files: the broker must not see ca.key or any client key.
+      - ../../certs/ca.crt:/mosquitto/certs/ca.crt:ro
+      - ../../certs/mosquitto.crt:/mosquitto/certs/mosquitto.crt:ro
+      - ../../certs/mosquitto.key:/mosquitto/certs/mosquitto.key:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      # Looks for the listening socket, so the broker log gets no connections.
+      test: ["CMD-SHELL", "netstat -lnt | grep -q ':8883 '"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
 volumes:
   postgres-data:
+  mosquitto-data:
