@@ -128,6 +128,15 @@ done
 cleanup
 TMP_FILES=""
 
+# 1883 is the user mosquitto in the official image. On a Linux host your own user
+# needs sudo to read this key. A copy of the certificates on another machine
+# must have its owner set again there.
+if ! { chown 1883:1883 mosquitto.key && chmod 600 mosquitto.key; }; then
+  echo "ERROR: cannot give mosquitto.key to uid 1883. The broker cannot start without it." >&2
+  exit 1
+fi
+echo "mosquitto.key is now owned by uid 1883, so the broker can read it."
+
 echo "Verifying"
 openssl verify -CAfile ca.crt -purpose sslserver -verify_hostname localhost mosquitto.crt
 for n in $LEAVES; do
