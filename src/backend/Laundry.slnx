@@ -7,4 +7,12 @@
     <Project Path="src/BuildingBlocks/Domain/Laundry.BuildingBlocks.Domain.csproj" />
     <Project Path="tests/Laundry.Tests/Laundry.Tests.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Identity/">
+    <Project Path="src/Modules/Identity/Identity.Api/Laundry.Identity.Api.csproj" />
+    <Project Path="src/Modules/Identity/Identity.Application/Laundry.Identity.Application.csproj" />
+    <Project Path="src/Modules/Identity/Identity.Contracts/Laundry.Identity.Contracts.csproj" />
+    <Project Path="src/Modules/Identity/Identity.Domain/Laundry.Identity.Domain.csproj" />
+    <Project Path="src/Modules/Identity/Identity.Infrastructure/Laundry.Identity.Infrastructure.csproj" />
+  </Folder>
 </Solution>

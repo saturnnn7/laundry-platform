@@ -26,3 +26,13 @@ Start the stack first.
 ```
 
 What it proves and its exit codes: [local infrastructure](../infra/compose/README.md#testing).
+
+## new-module
+
+Creates the five projects of a backend module (Contracts, Domain, Application, Infrastructure, Api),
+adds them to `Laundry.slnx` and wires the module into the Host. Runs in Windows PowerShell 5.1, needs
+only the .NET SDK. It stops if the module folder already exists and never overwrites anything.
+
+```powershell
+.\tools\new-module.ps1 -Name Identity
+```

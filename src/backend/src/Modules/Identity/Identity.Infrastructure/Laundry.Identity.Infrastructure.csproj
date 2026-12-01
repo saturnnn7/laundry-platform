@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Identity.Application/Laundry.Identity.Application.csproj" />
+    <ProjectReference Include="../Identity.Domain/Laundry.Identity.Domain.csproj" />
+  </ItemGroup>
+</Project>
