@@ -7,6 +7,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -19,6 +20,7 @@
     <ProjectReference Include="../../src/Host/Host.csproj" />
     <ProjectReference Include="../../src/Modules/Identity/Identity.Domain/Laundry.Identity.Domain.csproj" />
     <ProjectReference Include="../../src/Modules/Identity/Identity.Application/Laundry.Identity.Application.csproj" />
+    <ProjectReference Include="../../src/Modules/Identity/Identity.Infrastructure/Laundry.Identity.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
