@@ -17,6 +17,7 @@
     <ProjectReference Include="../../src/BuildingBlocks/Api/Laundry.BuildingBlocks.Api.csproj" />
     <ProjectReference Include="../../src/BuildingBlocks/Domain/Laundry.BuildingBlocks.Domain.csproj" />
     <ProjectReference Include="../../src/Host/Host.csproj" />
+    <ProjectReference Include="../../src/Modules/Identity/Identity.Domain/Laundry.Identity.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
