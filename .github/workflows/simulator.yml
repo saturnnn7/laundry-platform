@@ -1,0 +1,47 @@
+# Lints and tests the device simulator on every pull request to main.
+# The job name "simulator" can be used by branch protection as a required
+# check, so do not rename it. There is no paths filter, so the check is
+# never left pending.
+name: simulator
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulator-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: simulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/simulator
+    steps:
+      # The whole repository is needed: the simulator reads docs/api/contracts.
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: src/simulator/uv.lock
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check
+
+      - name: Format check
+        run: uv run ruff format --check
+
+      - name: Test
+        run: uv run pytest -q
