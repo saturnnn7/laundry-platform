@@ -2,10 +2,13 @@ using Laundry.Identity.Application;
 using Laundry.Identity.Domain;
 using Laundry.Identity.Infrastructure.Accounts;
 using Laundry.Identity.Infrastructure.Persistence;
+using Laundry.Identity.Infrastructure.Tokens;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Laundry.Identity.Infrastructure;
@@ -35,6 +38,13 @@ public static class IdentityInfrastructure
 
         services.AddSingleton<DummyPasswordHash>();
         services.AddScoped<IAccountService, AccountService>();
+        services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
+        services.AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection(JwtOptions.SectionName))
+            .ValidateOnStart();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ITokenService, JwtTokenService>();
+
         services.AddHostedService<IdentityMigrationService>();
         return services;
     }

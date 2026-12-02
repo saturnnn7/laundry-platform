@@ -3,6 +3,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Identity.Application/Laundry.Identity.Application.csproj" />
     <ProjectReference Include="../Identity.Contracts/Laundry.Identity.Contracts.csproj" />
     <ProjectReference Include="../Identity.Infrastructure/Laundry.Identity.Infrastructure.csproj" />

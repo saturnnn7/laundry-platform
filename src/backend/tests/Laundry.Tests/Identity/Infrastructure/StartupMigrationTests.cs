@@ -1,3 +1,4 @@
+using Laundry.Tests.Api;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Laundry.Tests.Identity.Infrastructure;
@@ -9,6 +10,7 @@ public class StartupMigrationTests(PostgresFixture postgres)
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            TestJwt.Apply(builder);
             builder.UseSetting("ConnectionStrings:Postgres", connectionString);
             builder.UseSetting("Database:MigrateOnStartup", migrate ? "true" : "false");
         });

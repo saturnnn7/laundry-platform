@@ -16,10 +16,15 @@ public static class OpenApiExtensions
         return services;
     }
 
+    public static IEndpointRouteBuilder MapApiDocs(this IEndpointRouteBuilder routes)
+    {
+        routes.MapOpenApi().AllowAnonymous();
+        return routes;
+    }
+
+    // Swagger UI is middleware, so the fallback policy would block it if it ran after authorization.
     public static WebApplication UseApiDocs(this WebApplication app)
     {
-        app.MapOpenApi().AllowAnonymous();
-
         app.UseSwaggerUI(options =>
         {
             options.SwaggerEndpoint("/openapi/v1.json", "Laundry Platform API v1");
