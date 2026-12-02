@@ -13,7 +13,12 @@ public static class TestJwt
 
     public static string Key { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
-    public static void Apply(IWebHostBuilder builder) => builder.UseSetting("Jwt:SigningKey", Key);
+    // Every test Host gets a key, and no broker connection: tests need no broker or certificates.
+    public static void Apply(IWebHostBuilder builder)
+    {
+        builder.UseSetting("Jwt:SigningKey", Key);
+        builder.UseSetting("Telemetry:Mqtt:Enabled", "false");
+    }
 
     public static string CreateToken(
         string subject,

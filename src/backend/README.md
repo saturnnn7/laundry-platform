@@ -73,6 +73,27 @@ Settings that are not secret are in `src/Host/appsettings.json`:
 It is `false` by default. `src/Host/appsettings.Development.json` sets it to `true`.
 In another environment set `Database__MigrateOnStartup` to `true` for the first start.
 
+## Broker connection
+
+The Host connects to the MQTT broker with mutual TLS and reads the device messages. The settings are in
+the section `Telemetry:Mqtt`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Enabled` | `true` | `false` turns the connection off (no files needed) |
+| `Host` | `localhost` | a host name, not an IP address: the broker certificate has no IP entry |
+| `Port` | `8883` | 1 to 65535 |
+| `ClientId` | `laundry-backend` | one process per client id |
+| `CaCertificatePath` | none | the CA file, the only trust anchor |
+| `ClientCertificatePath`, `ClientKeyPath` | none | the backend certificate and key (PEM files) |
+| `KeepAliveSeconds` | `30` | |
+
+Only paths are set, never key content. A relative path starts at the Host folder. In Development the paths
+point to the `certs` folder in the repo root (see [infra/compose/README.md](../../infra/compose/README.md#certificates)).
+In another environment set them with environment variables, for example `Telemetry__Mqtt__CaCertificatePath`.
+With `Enabled` true the Host does not start when a file is missing. If the broker itself is down, the Host
+starts and keeps trying to connect. The tests set `Enabled` to `false`, so they need no broker.
+
 ## Running and testing
 
 Start the database from the repo root. Create `infra/compose/.env` first; see [infra/compose/README.md](../../infra/compose/README.md).

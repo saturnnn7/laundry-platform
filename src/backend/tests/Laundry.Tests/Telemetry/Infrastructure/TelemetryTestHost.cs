@@ -48,7 +48,7 @@ internal sealed class TelemetryTestHost : IAsyncDisposable
         }
 
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
+            .AddInMemoryCollection(settings.Prepend((Key: "Telemetry:Mqtt:Enabled", Value: "false")).Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
             .Build();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton<IMachineLookup>(new FakeMachineLookup());
