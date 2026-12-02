@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. None exist yet. This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far only the Identity routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -14,6 +14,190 @@ All four are anonymous and are outside `/api/v1`.
 | GET | `/swagger` | Swagger UI; redirects (301) to `/swagger/index.html` | 200, HTML at `/swagger/index.html` | none | anonymous |
 
 The health bodies are plain text only. They never show hosts, database names or exception text.
+
+## Identity
+
+Accounts and login. The routes below are under `/api/v1`.
+
+| Method | Path | Purpose | Auth |
+|---|---|---|---|
+| POST | `/api/v1/auth/register` | Create an account | anonymous |
+| POST | `/api/v1/auth/login` | Get an access token | anonymous |
+| GET | `/api/v1/me` | Read the account of the token | token required |
+
+Every other route needs a token unless it is marked anonymous.
+
+### Token
+
+- The token is a JWT signed with HS256. It is valid for 60 minutes. There is no refresh token.
+- Send it in the header `Authorization: Bearer <token>`.
+- The account id is in the claim `sub`. The other claims are `iss` (`laundry-platform`), `aud` (`laundry-api`), `iat`, `nbf` and `exp`. There is no email and no role in the token.
+- A missing, malformed, expired or wrongly signed token all give the same answer: 401 `unauthorized` with the header `WWW-Authenticate: Bearer`. The answer does not say why the token failed.
+
+### POST /api/v1/auth/register
+
+Anonymous. Creates an account. The email is not confirmed.
+
+Request body (JSON):
+
+| Field | Rule |
+|---|---|
+| `email` | Text. Trimmed and lower-cased. At most 254 characters. Exactly one `@`. The part before `@` has 1 to 64 characters. The part after `@` has a dot, no empty part and no part longer than 63 characters. No whitespace, control characters or any of `< > ( ) [ ] , ; : \ "`. |
+| `password` | Text of 10 to 128 characters (counted as UTF-16 characters). No other rules. |
+
+A missing or null `email` gives `email-invalid`. A missing, null or blank `password` gives `password-too-short`. The email is checked first.
+
+Success: 201 with `application/json`. There is no `Location` header.
+
+| Field | Type |
+|---|---|
+| `id` | text, a GUID |
+| `email` | text, the trimmed and lower-cased email |
+| `emailConfirmed` | boolean, always `false` here |
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `email-invalid` | The email breaks a rule above |
+| 400 | `password-too-short` | The password is missing, blank or shorter than 10 characters |
+| 400 | `password-too-long` | The password is longer than 128 characters |
+| 400 | `bad-request` | The body is missing or is not valid JSON |
+| 409 | `email-taken` | An account with this email exists (letter case does not matter) |
+
+Example request:
+
+```
+POST /api/v1/auth/register
+Content-Type: application/json
+
+{ "email": "ana@example.com", "password": "<password of 10 to 128 characters>" }
+```
+
+Example response:
+
+```
+201 Created
+Content-Type: application/json
+
+{ "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "email": "ana@example.com", "emailConfirmed": false }
+```
+
+Example error (the same email again):
+
+```
+409 Conflict
+Content-Type: application/problem+json
+
+{ "type": "email-taken", "title": "Conflict", "status": 409, "detail": "An account with this email already exists.", "traceId": "<trace-id>" }
+```
+
+### POST /api/v1/auth/login
+
+Anonymous. Checks the email and password and returns an access token.
+
+Request body (JSON): `email` and `password`, both text. The password rules of register are not applied here.
+
+Success: 200 with `application/json`.
+
+| Field | Type |
+|---|---|
+| `accessToken` | text, the JWT |
+| `tokenType` | text, always `Bearer` |
+| `expiresAt` | text, UTC, ISO-8601 (ends with `Z`), 60 minutes after the login |
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `invalid-credentials` | Wrong password, unknown email, malformed email, or a missing or empty password. All give the same answer, so it does not show whether an email exists |
+| 400 | `bad-request` | The body is missing or is not valid JSON |
+
+Example request:
+
+```
+POST /api/v1/auth/login
+Content-Type: application/json
+
+{ "email": "ana@example.com", "password": "<password>" }
+```
+
+Example response:
+
+```
+200 OK
+Content-Type: application/json
+
+{ "accessToken": "<token>", "expiresAt": "2027-01-01T10:00:00Z", "tokenType": "Bearer" }
+```
+
+Example error:
+
+```
+401 Unauthorized
+Content-Type: application/problem+json
+
+{ "type": "invalid-credentials", "title": "Unauthorized", "status": 401, "detail": "Email or password is wrong.", "traceId": "<trace-id>" }
+```
+
+### GET /api/v1/me
+
+Needs a token. Returns the account of the token. There is no request body.
+
+Success: 200 with `application/json`.
+
+| Field | Type |
+|---|---|
+| `id` | text, a GUID, the same as `sub` |
+| `email` | text |
+| `emailConfirmed` | boolean |
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No token, an invalid or expired token, or a `sub` that is not a GUID |
+| 404 | `account-not-found` | The token is valid but the account does not exist |
+
+Example request:
+
+```
+GET /api/v1/me
+Authorization: Bearer <token>
+```
+
+Example response:
+
+```
+200 OK
+Content-Type: application/json
+
+{ "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "email": "ana@example.com", "emailConfirmed": false }
+```
+
+Example error (no token):
+
+```
+401 Unauthorized
+WWW-Authenticate: Bearer
+Content-Type: application/problem+json
+
+{ "type": "unauthorized", "title": "Unauthorized", "status": 401, "detail": "Authentication is required.", "traceId": "<trace-id>" }
+```
+
+### Identity error slugs
+
+| `type` | Status | Route |
+|---|---|---|
+| `email-invalid` | 400 | register |
+| `password-too-short` | 400 | register |
+| `password-too-long` | 400 | register |
+| `bad-request` | 400 | register, login |
+| `invalid-credentials` | 401 | login |
+| `unauthorized` | 401 | `/me` and every other protected route |
+| `account-not-found` | 404 | `/me` |
+| `email-taken` | 409 | register |
+| `internal-error` | 500 | any route, for a bug; the body has no details |
 
 ## Errors
 
