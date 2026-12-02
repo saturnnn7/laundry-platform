@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Laundry.Telemetry.Domain;
 
 namespace Laundry.Telemetry.Application.Messages;
 

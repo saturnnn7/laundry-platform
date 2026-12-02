@@ -1,3 +1,5 @@
+using Laundry.Telemetry.Domain;
+
 namespace Laundry.Telemetry.Application.Messages;
 
 // A validated message of one of the handled channels. All times are UTC.
