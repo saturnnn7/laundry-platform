@@ -16,7 +16,7 @@ public class ArchitectureTests
         Assert.Contains("Host", names);
         Assert.Contains("Laundry.BuildingBlocks.Domain", names);
         Assert.Contains("Laundry.BuildingBlocks.Api", names);
-        foreach (var module in new[] { "Identity", "Resources" })
+        foreach (var module in new[] { "Identity", "Resources", "Telemetry" })
         {
             foreach (var layer in Enum.GetNames<ModuleLayer>())
             {

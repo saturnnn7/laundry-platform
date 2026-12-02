@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="LateApexEarlySpeed.Json.Schema" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Telemetry.Application/Laundry.Telemetry.Application.csproj" />
+    <ProjectReference Include="../Telemetry.Domain/Laundry.Telemetry.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The contract schemas are embedded from docs/api/contracts, not copied. -->
+    <EmbeddedResource Include="../../../../../../docs/api/contracts/telemetry.schema.json" LogicalName="schemas/telemetry.schema.json" Link="Schemas/telemetry.schema.json" />
+    <EmbeddedResource Include="../../../../../../docs/api/contracts/status.schema.json" LogicalName="schemas/status.schema.json" Link="Schemas/status.schema.json" />
+    <EmbeddedResource Include="../../../../../../docs/api/contracts/event.schema.json" LogicalName="schemas/event.schema.json" Link="Schemas/event.schema.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Laundry.Tests" />
+  </ItemGroup>
+</Project>

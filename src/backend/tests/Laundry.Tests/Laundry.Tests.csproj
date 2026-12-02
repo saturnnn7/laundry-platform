@@ -25,6 +25,11 @@
     <ProjectReference Include="../../src/Modules/Resources/Resources.Domain/Laundry.Resources.Domain.csproj" />
     <ProjectReference Include="../../src/Modules/Resources/Resources.Application/Laundry.Resources.Application.csproj" />
     <ProjectReference Include="../../src/Modules/Resources/Resources.Infrastructure/Laundry.Resources.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Modules/Telemetry/Telemetry.Application/Laundry.Telemetry.Application.csproj" />
+    <ProjectReference Include="../../src/Modules/Telemetry/Telemetry.Infrastructure/Laundry.Telemetry.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Telemetry/Fixtures/*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
