@@ -1,5 +1,7 @@
+using Laundry.Telemetry.Application.Ingestion;
 using Laundry.Telemetry.Application.Messages;
 using Laundry.Telemetry.Application.Storage;
+using Laundry.Telemetry.Infrastructure.Ingestion;
 using Laundry.Telemetry.Infrastructure.Persistence;
 using Laundry.Telemetry.Infrastructure.Retention;
 using Laundry.Telemetry.Infrastructure.Storage;
@@ -34,9 +36,20 @@ public static class TelemetryInfrastructure
             .ValidateOnStart();
         services.AddScoped<IReadingCleaner, ReadingCleaner>();
 
-        // Migrations first, then the cleanup: hosted services start in registration order.
+        services.AddSingleton<IValidateOptions<IngestionOptions>, IngestionOptionsValidator>();
+        services.AddOptions<IngestionOptions>()
+            .Bind(configuration.GetSection(IngestionOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IngestionQueue>();
+        services.AddSingleton<IMessageSink>(provider => provider.GetRequiredService<IngestionQueue>());
+        services.AddScoped<ITelemetryMessageHandler, TelemetryMessageHandler>();
+        // The default source receives nothing. The real source is registered later and replaces it.
+        services.TryAddSingleton<ITelemetrySource, NoopTelemetrySource>();
+
+        // Migrations first, then the cleanup and the ingestion: hosted services start in registration order.
         services.AddHostedService<TelemetryMigrationService>();
         services.AddHostedService<ReadingCleanupService>();
+        services.AddHostedService<IngestionService>();
         return services;
     }
 }

@@ -1,7 +1,9 @@
+using Laundry.Resources.Contracts;
 using Laundry.Telemetry.Application.Messages;
 using Laundry.Telemetry.Application.Storage;
 using Laundry.Telemetry.Domain;
 using Laundry.Telemetry.Infrastructure;
+using Laundry.Telemetry.Infrastructure.Ingestion;
 using Laundry.Telemetry.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -49,6 +51,7 @@ internal sealed class TelemetryTestHost : IAsyncDisposable
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
             .Build();
         services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton<IMachineLookup>(new FakeMachineLookup());
         services.AddTelemetryInfrastructure(configuration);
         var host = new TelemetryTestHost(services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true }));
 
@@ -56,6 +59,8 @@ internal sealed class TelemetryTestHost : IAsyncDisposable
         await scope.ServiceProvider.GetRequiredService<TelemetryDbContext>().Database.MigrateAsync();
         return host;
     }
+
+    public IngestionQueue Queue => _provider.GetRequiredService<IngestionQueue>();
 
     public IServiceScope CreateScope() => _provider.CreateScope();
 
