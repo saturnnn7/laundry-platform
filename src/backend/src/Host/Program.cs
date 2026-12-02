@@ -3,6 +3,8 @@ using Laundry.Host;
 using Laundry.Host.Database;
 using Laundry.Host.Health;
 using Laundry.Host.OpenApi;
+using Laundry.Host.Routing;
+using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,12 +14,18 @@ builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddModules(builder.Configuration);
 builder.Services.AddHealth();
 builder.Services.AddApiDocs();
+builder.Services.AddAuthorization(options =>
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 var app = builder.Build();
 
 app.UseApiProblemDetails();
-app.MapHealth();
 app.UseApiDocs();
+app.UseAuthentication();
+app.UseNotFoundForUnmatchedRoutes();
+app.UseAuthorization();
+app.MapHealth();
+app.MapApiDocs();
 app.MapGroup("/api/v1").MapEndpoints();
 
 app.Run();

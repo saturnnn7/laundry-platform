@@ -1,3 +1,4 @@
+using Laundry.Tests.Api;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Npgsql;
 
@@ -9,6 +10,7 @@ public class DatabaseConfigurationTests
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            TestJwt.Apply(builder);
             builder.UseSetting("ConnectionStrings:Postgres", connectionString);
         });
 
