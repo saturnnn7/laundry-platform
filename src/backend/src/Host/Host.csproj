@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="../BuildingBlocks/Api/Laundry.BuildingBlocks.Api.csproj" />
     <ProjectReference Include="../Modules/Identity/Identity.Api/Laundry.Identity.Api.csproj" />
+    <ProjectReference Include="../Modules/Resources/Resources.Api/Laundry.Resources.Api.csproj" />
   </ItemGroup>
 </Project>
