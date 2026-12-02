@@ -6,7 +6,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 namespace Laundry.Identity.Infrastructure.Persistence;
 
 // No roles tables: roles are per laundry and do not come from ASP.NET Core Identity.
-public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options)
+internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options)
     : IdentityUserContext<ApplicationUser, Guid>(options)
 {
     public const string Schema = "identity";
