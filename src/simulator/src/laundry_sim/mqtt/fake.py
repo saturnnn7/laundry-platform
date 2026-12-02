@@ -14,6 +14,8 @@ class FakeMqttClient:
         self.published: list[tuple[str, bytes, int, bool]] = []
         self.subscriptions: list[tuple[str, int]] = []
         self.disconnected_cleanly = False
+        self.wait_result = True  # what wait_for_publishes returns
+        self.wait_calls: list[float] = []
 
     @property
     def connected(self) -> bool:
@@ -39,6 +41,10 @@ class FakeMqttClient:
         if not self._connected:
             raise MqttError("not connected")
         self.subscriptions.append((topic, qos))
+
+    def wait_for_publishes(self, timeout_sec: float) -> bool:
+        self.wait_calls.append(timeout_sec)
+        return self.wait_result
 
     def disconnect(self) -> None:
         was_connected = self._connected

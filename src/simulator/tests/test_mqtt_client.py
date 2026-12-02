@@ -113,3 +113,11 @@ def test_fake_clean_disconnect():
     assert client.disconnected_cleanly
     assert not client.connected
     assert rec.events[-1] == ("disconnect", True)
+
+
+def test_fake_wait_for_publishes():
+    client, _ = make()
+    assert client.wait_for_publishes(1.5) is True
+    client.wait_result = False
+    assert client.wait_for_publishes(2.0) is False
+    assert client.wait_calls == [1.5, 2.0]

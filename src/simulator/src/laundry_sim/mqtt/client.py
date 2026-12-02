@@ -79,6 +79,10 @@ class MqttClient(Protocol):
 
     def subscribe(self, topic: str, qos: int) -> None: ...
 
+    def wait_for_publishes(self, timeout_sec: float) -> bool:
+        """True when every publish so far was acknowledged by the broker within the timeout."""
+        ...
+
     def disconnect(self) -> None:
         """Clean DISCONNECT and stop. The broker does not send the will after it."""
         ...

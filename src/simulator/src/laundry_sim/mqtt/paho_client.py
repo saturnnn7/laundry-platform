@@ -3,6 +3,7 @@
 import logging
 import ssl
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -33,6 +34,7 @@ class PahoClient:
         self._connected = False
         self._expected_disconnect = False
         self._pending_subscriptions: dict[int, str] = {}
+        self._unacknowledged: list[Any] = []  # MQTTMessageInfo of publishes not yet acknowledged
         self._client = mqtt.Client(
             callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
             client_id=client_id,
@@ -74,6 +76,25 @@ class PahoClient:
         info = self._client.publish(topic, payload, qos, retain)
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
             raise MqttError(f"publish failed with code {info.rc}")
+        with self._lock:
+            self._unacknowledged = [i for i in self._unacknowledged if not i.is_published()]
+            self._unacknowledged.append(info)
+
+    def wait_for_publishes(self, timeout_sec: float) -> bool:
+        """Wait until the broker has acknowledged every publish made so far."""
+        deadline = time.monotonic() + timeout_sec
+        with self._lock:
+            pending = list(self._unacknowledged)
+        done = True
+        for info in pending:
+            try:
+                info.wait_for_publish(max(0.0, deadline - time.monotonic()))
+                done = done and info.is_published()
+            except (ValueError, RuntimeError):
+                done = False
+        with self._lock:
+            self._unacknowledged = [i for i in self._unacknowledged if not i.is_published()]
+        return done
 
     def subscribe(self, topic: str, qos: int) -> None:
         if not self.connected:
