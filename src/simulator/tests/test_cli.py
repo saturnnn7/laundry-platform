@@ -114,11 +114,12 @@ def test_location_id_option(capsys):
     assert all(m["topic"].startswith(f"v1/{loc}/") for m in parse(out))
 
 
-def test_without_dry_run_exits_2(capsys):
-    code, out, err = run_cli(capsys, "run", "idle")
+def test_real_run_without_certificates_exits_2(capsys, tmp_path: Path):
+    code, out, err = run_cli(capsys, "run", "idle", "--cert-dir", str(tmp_path / "none"))
     assert code == 2
     assert out == ""
-    assert "--dry-run" in err
+    assert "certificate files are missing" in err
+    assert "gen-certs.ps1" in err
 
 
 @pytest.mark.parametrize(
