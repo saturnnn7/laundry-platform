@@ -22,4 +22,11 @@
     <Project Path="src/Modules/Resources/Resources.Domain/Laundry.Resources.Domain.csproj" />
     <Project Path="src/Modules/Resources/Resources.Infrastructure/Laundry.Resources.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Telemetry/">
+    <Project Path="src/Modules/Telemetry/Telemetry.Api/Laundry.Telemetry.Api.csproj" />
+    <Project Path="src/Modules/Telemetry/Telemetry.Application/Laundry.Telemetry.Application.csproj" />
+    <Project Path="src/Modules/Telemetry/Telemetry.Contracts/Laundry.Telemetry.Contracts.csproj" />
+    <Project Path="src/Modules/Telemetry/Telemetry.Domain/Laundry.Telemetry.Domain.csproj" />
+    <Project Path="src/Modules/Telemetry/Telemetry.Infrastructure/Laundry.Telemetry.Infrastructure.csproj" />
+  </Folder>
 </Solution>

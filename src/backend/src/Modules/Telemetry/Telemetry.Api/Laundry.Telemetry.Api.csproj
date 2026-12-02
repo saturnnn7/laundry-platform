@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Telemetry.Application/Laundry.Telemetry.Application.csproj" />
+    <ProjectReference Include="../Telemetry.Contracts/Laundry.Telemetry.Contracts.csproj" />
+    <ProjectReference Include="../Telemetry.Infrastructure/Laundry.Telemetry.Infrastructure.csproj" />
+    <ProjectReference Include="../../../BuildingBlocks/Api/Laundry.BuildingBlocks.Api.csproj" />
+  </ItemGroup>
+</Project>
