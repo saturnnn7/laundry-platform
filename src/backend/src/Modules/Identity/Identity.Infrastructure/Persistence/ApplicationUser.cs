@@ -2,4 +2,4 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Laundry.Identity.Infrastructure.Persistence;
 
-public sealed class ApplicationUser : IdentityUser<Guid>;
+internal sealed class ApplicationUser : IdentityUser<Guid>;
