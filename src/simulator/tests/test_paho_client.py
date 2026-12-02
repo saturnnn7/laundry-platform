@@ -52,6 +52,7 @@ class StubClient:
         self.publish_rc = mqtt.MQTT_ERR_SUCCESS
         self.publish_published = True
         self.infos: list[StubInfo] = []
+        self.sock = None
         self.subscribe_rc = mqtt.MQTT_ERR_SUCCESS
         self._mid = 0
         StubClient.instances.append(self)
@@ -93,6 +94,9 @@ class StubClient:
         self._mid += 1
         self.calls.append(("subscribe", topic, qos))
         return self.subscribe_rc, self._mid
+
+    def socket(self):
+        return self.sock
 
     def names(self) -> list[str]:
         return [c[0] for c in self.calls]
@@ -351,3 +355,26 @@ def test_acknowledged_publishes_are_dropped_from_the_list(stub, context):
     assert len(client._unacknowledged) <= 1
     client.wait_for_publishes(1.0)
     assert client._unacknowledged == []
+
+
+class StubSocket:
+    def __init__(self) -> None:
+        self.closed = 0
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+def test_drop_closes_the_socket_without_disconnect(stub, context):
+    client, inner, _ = make(context)
+    inner.sock = StubSocket()
+    client.drop()
+    assert inner.sock.closed == 1
+    assert "disconnect" not in inner.names()
+    assert "loop_stop" not in inner.names()
+
+
+def test_drop_without_a_socket_does_nothing(stub, context):
+    client, inner, _ = make(context)
+    client.drop()
+    assert "disconnect" not in inner.names()

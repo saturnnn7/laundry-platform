@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
-from laundry_sim.clock import FakeClock
+from laundry_sim.clock import Clock, FakeClock
 from laundry_sim.contracts import format_ts
 from laundry_sim.device import Device
 from laundry_sim.messages import Message
@@ -88,10 +88,11 @@ def _run_step(
         case "clear_fault":
             out(device.clear_fault())
         case "command":
-            out(device.handle_command(_command_payload(step, clock, rng)))
+            out(device.handle_command(command_payload(step, clock, rng)))
 
 
-def _command_payload(step: Step, clock: FakeClock, rng: random.Random) -> dict[str, Any]:
+def command_payload(step: Step, clock: Clock, rng: random.Random) -> dict[str, Any]:
+    """Build the command a command step sends: fresh id, times from the clock, in_sec resolved."""
     now = clock.now()
     payload: dict[str, Any] = {
         "schemaVersion": 1,
@@ -105,7 +106,7 @@ def _command_payload(step: Step, clock: FakeClock, rng: random.Random) -> dict[s
     return payload
 
 
-def _resolve(value: Any, clock: FakeClock) -> Any:
+def _resolve(value: Any, clock: Clock) -> Any:
     """Replace { in_sec = N } with the timestamp N seconds from now."""
     if isinstance(value, dict):
         return format_ts(clock.now() + timedelta(seconds=value[IN_SEC]))

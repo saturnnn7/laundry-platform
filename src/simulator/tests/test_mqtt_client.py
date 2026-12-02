@@ -121,3 +121,13 @@ def test_fake_wait_for_publishes():
     client.wait_result = False
     assert client.wait_for_publishes(2.0) is False
     assert client.wait_calls == [1.5, 2.0]
+
+
+def test_fake_drop_acts_like_a_lost_connection():
+    client, rec = make()
+    client.simulate_connect()
+    client.drop()
+    assert client.drop_calls == 1
+    assert not client.connected
+    assert not client.disconnected_cleanly
+    assert rec.events[-1] == ("disconnect", False)

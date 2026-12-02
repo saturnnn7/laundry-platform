@@ -83,6 +83,13 @@ class MqttClient(Protocol):
         """True when every publish so far was acknowledged by the broker within the timeout."""
         ...
 
+    def drop(self) -> None:
+        """Close the connection without DISCONNECT, so the broker sends the will.
+
+        The client then reconnects by its normal backoff.
+        """
+        ...
+
     def disconnect(self) -> None:
         """Clean DISCONNECT and stop. The broker does not send the will after it."""
         ...

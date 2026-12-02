@@ -16,6 +16,7 @@ class FakeMqttClient:
         self.disconnected_cleanly = False
         self.wait_result = True  # what wait_for_publishes returns
         self.wait_calls: list[float] = []
+        self.drop_calls = 0
 
     @property
     def connected(self) -> bool:
@@ -45,6 +46,10 @@ class FakeMqttClient:
     def wait_for_publishes(self, timeout_sec: float) -> bool:
         self.wait_calls.append(timeout_sec)
         return self.wait_result
+
+    def drop(self) -> None:
+        self.drop_calls += 1
+        self.simulate_connection_lost()
 
     def disconnect(self) -> None:
         was_connected = self._connected
