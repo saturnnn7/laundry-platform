@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Resources.Domain/Laundry.Resources.Domain.csproj" />
+    <ProjectReference Include="../Resources.Contracts/Laundry.Resources.Contracts.csproj" />
+    <ProjectReference Include="../../../BuildingBlocks/Domain/Laundry.BuildingBlocks.Domain.csproj" />
+  </ItemGroup>
+</Project>
