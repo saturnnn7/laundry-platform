@@ -22,6 +22,25 @@ class RC:
         return self._text
 
 
+class StubInfo:
+    """Stand-in for paho's MQTTMessageInfo."""
+
+    def __init__(self, rc: int, published: bool = True) -> None:
+        self.rc = rc
+        self.published = published
+        self.waited: list[float] = []
+
+    def is_published(self) -> bool:
+        return self.published
+
+    def wait_for_publish(self, timeout: float | None = None) -> None:
+        self.waited.append(timeout)
+        if self.error is not None:
+            raise self.error
+
+    error: Exception | None = None
+
+
 class StubClient:
     """Replaces paho's Client: no sockets, no threads. Records every call."""
 
@@ -31,6 +50,8 @@ class StubClient:
         self.init_kwargs = kwargs
         self.calls: list[tuple] = []
         self.publish_rc = mqtt.MQTT_ERR_SUCCESS
+        self.publish_published = True
+        self.infos: list[StubInfo] = []
         self.subscribe_rc = mqtt.MQTT_ERR_SUCCESS
         self._mid = 0
         StubClient.instances.append(self)
@@ -64,7 +85,9 @@ class StubClient:
 
     def publish(self, topic, payload, qos, retain):
         self.calls.append(("publish", topic, payload, qos, retain))
-        return SimpleNamespace(rc=self.publish_rc)
+        info = StubInfo(self.publish_rc, self.publish_published)
+        self.infos.append(info)
+        return info
 
     def subscribe(self, topic, qos):
         self._mid += 1
@@ -287,3 +310,44 @@ def test_handler_exceptions_are_logged_not_raised(stub, context, caplog):
 
 def test_logger_name():
     assert paho_client.LOGGER.name == "laundry_sim.mqtt"
+
+
+def test_wait_for_publishes_true_when_all_acknowledged(stub, context):
+    client, inner, _ = make(context)
+    go_online(inner)
+    assert client.wait_for_publishes(1.0) is True  # nothing pending
+    inner.publish_published = False
+    client.publish("a", b"1", 1, False)
+    client.publish("a", b"2", 1, False)
+    for info in inner.infos:
+        info.published = True  # the broker acknowledges both
+    assert client.wait_for_publishes(1.0) is True
+    assert all(len(i.waited) == 1 and 0 <= i.waited[0] <= 1.0 for i in inner.infos)
+
+
+def test_wait_for_publishes_false_on_timeout(stub, context):
+    client, inner, _ = make(context)
+    go_online(inner)
+    inner.publish_published = False
+    client.publish("a", b"1", 1, False)
+    assert client.wait_for_publishes(0.0) is False
+    inner.infos[0].published = True
+    assert client.wait_for_publishes(0.0) is True
+
+
+def test_wait_for_publishes_false_when_paho_cannot_wait(stub, context):
+    client, inner, _ = make(context)
+    go_online(inner)
+    client.publish("a", b"1", 1, False)
+    inner.infos[0].error = ValueError("not queued")
+    assert client.wait_for_publishes(1.0) is False
+
+
+def test_acknowledged_publishes_are_dropped_from_the_list(stub, context):
+    client, inner, _ = make(context)
+    go_online(inner)
+    for _ in range(5):
+        client.publish("a", b"x", 1, False)
+    assert len(client._unacknowledged) <= 1
+    client.wait_for_publishes(1.0)
+    assert client._unacknowledged == []
