@@ -105,6 +105,12 @@ class PahoClient:
                 raise MqttError(f"subscribe failed with code {result}")
             self._pending_subscriptions[mid] = topic
 
+    def drop(self) -> None:
+        """Close the socket without DISCONNECT. The network thread keeps running and reconnects."""
+        sock = self._client.socket()
+        if sock is not None:
+            sock.close()
+
     def disconnect(self) -> None:
         """Send a clean DISCONNECT, then stop the network thread."""
         self._expected_disconnect = True
