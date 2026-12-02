@@ -13,4 +13,7 @@ public static class ResourcesModule
         services.AddEndpoints(typeof(ResourcesModule).Assembly);
         return services;
     }
+
+    public static IServiceCollection AddResourcesDevelopmentSeed(this IServiceCollection services, IConfiguration configuration) =>
+        ResourcesInfrastructure.AddResourcesDevelopmentSeed(services, configuration);
 }

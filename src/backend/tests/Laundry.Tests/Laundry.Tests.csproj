@@ -21,6 +21,7 @@
     <ProjectReference Include="../../src/Modules/Identity/Identity.Domain/Laundry.Identity.Domain.csproj" />
     <ProjectReference Include="../../src/Modules/Identity/Identity.Application/Laundry.Identity.Application.csproj" />
     <ProjectReference Include="../../src/Modules/Identity/Identity.Infrastructure/Laundry.Identity.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Modules/Resources/Resources.Contracts/Laundry.Resources.Contracts.csproj" />
     <ProjectReference Include="../../src/Modules/Resources/Resources.Domain/Laundry.Resources.Domain.csproj" />
     <ProjectReference Include="../../src/Modules/Resources/Resources.Application/Laundry.Resources.Application.csproj" />
     <ProjectReference Include="../../src/Modules/Resources/Resources.Infrastructure/Laundry.Resources.Infrastructure.csproj" />
