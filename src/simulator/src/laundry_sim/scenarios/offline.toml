@@ -1,0 +1,16 @@
+# The connection drops and comes back: last will, silence, then the same bootId.
+name = "offline"
+description = "Disconnect for a minute, then reconnect."
+duration = 200
+
+[[step]]
+at = 0
+do = "connect"
+
+[[step]]
+at = 70
+do = "disconnect"
+
+[[step]]
+at = 130
+do = "connect"
