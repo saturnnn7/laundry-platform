@@ -24,8 +24,11 @@ internal sealed class IdentityTestHost : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
-        services.AddIdentityInfrastructure(new ConfigurationBuilder().Build());
-        var host = new IdentityTestHost(services.BuildServiceProvider());
+        var configuration = new ConfigurationBuilder().Build();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddIdentityInfrastructure(configuration);
+        var host = new IdentityTestHost(
+            services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }));
 
         await using var scope = host._provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.MigrateAsync();
