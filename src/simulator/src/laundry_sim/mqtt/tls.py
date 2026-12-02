@@ -8,14 +8,16 @@ from laundry_sim.mqtt.settings import DeviceCerts, MqttConfigError
 def build_ssl_context(certs: DeviceCerts) -> ssl.SSLContext:
     """Build a client context that always verifies the broker and always shows a certificate.
 
-    Only the private CA in `certs.ca` is trusted; the system certificate store is
-    not loaded. The broker certificate and its host name are always checked, and
-    the device certificate is always presented. There is no parameter, option or
-    environment variable that switches any of this off.
+    Certificates are checked strictly (X.509 strict mode). Only the private CA in
+    `certs.ca` is trusted; the system certificate store is not loaded. The broker
+    certificate and its host name are always checked, and the device certificate is
+    always presented. There is no parameter, option or environment variable that
+    switches any of this off.
     """
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.verify_mode = ssl.CERT_REQUIRED
     context.check_hostname = True
+    context.verify_flags |= ssl.VERIFY_X509_STRICT
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         context.load_verify_locations(cafile=str(certs.ca))

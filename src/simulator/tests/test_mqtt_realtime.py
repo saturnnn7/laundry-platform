@@ -67,6 +67,7 @@ class Harness:
         self.clients: dict[str, LoggedClient] = {}
         self.devices = fleet.devices
         self.scheduled: list[tuple[float, Callable[[], None]]] = []
+        self.after_advance: list[tuple[Callable[[], bool], Callable[[], None]]] = []
         self.calls = 0
         self.auto_connect = auto_connect
         self.runner = RealtimeRunner(
@@ -107,7 +108,15 @@ class Harness:
         try:
             return events.get_nowait()
         except queue.Empty:
-            self.clock.advance(timeout)
+            pass
+        self.clock.advance(timeout)
+        for item in list(self.after_advance):
+            if item[0]():
+                self.after_advance.remove(item)
+                item[1]()
+        try:
+            return events.get_nowait()
+        except queue.Empty:
             return None
 
     def run(self):
@@ -301,6 +310,39 @@ def test_offline_publishes_nothing_but_the_machine_runs_and_reconnect_continues(
     assert after[0]["metrics"]["phase"] == "idle"  # the cycle ended while offline
     assert after[0]["metrics"]["doorClosed"] is False
     h.validate_all()
+
+
+def test_loss_when_a_report_is_due_leaves_no_seq_gap(tmp_path: Path):
+    h = Harness(tmp_path, devices=1)
+    client = h.clients["sim-0001"]
+    topic = f"v1/{LOCATION}/sim-0001/cmd"
+    h.at(
+        1,
+        lambda: client.simulate_message(
+            topic, h.command("start", {"programId": "p", "minutes": 5})
+        ),
+    )
+    # The connection drops at the very moment a report becomes due.
+    device = h.devices[0]
+    due = lambda: h.elapsed() > 30 and h.clock.now() >= device.next_report_at  # noqa: E731
+    h.after_advance.append((due, client.simulate_connection_lost))
+    h.at(100, client.simulate_connect)
+    h.at(102, h.runner.request_stop)
+    published_at_loss: list[int] = []
+    h.at(61, lambda: published_at_loss.append(len(client.published)))
+    result = h.run()
+    assert result.publish_errors == 0
+    published = h.published("sim-0001")
+    telemetry = [p for t, p in published if channel(t) == "telemetry"]
+    last_before = [p for p in telemetry if p["ts"] < format_ts(h.start + timedelta(seconds=100))][
+        -1
+    ]
+    after = [p for p in telemetry if p["ts"] >= format_ts(h.start + timedelta(seconds=100))]
+    assert after[0]["seq"] == last_before["seq"] + 1
+    assert after[0]["bootId"] == last_before["bootId"]
+    assert seqs(published) == list(range(len(seqs(published))))
+    assert after[0]["metrics"]["phase"] == "running"
+    assert after[0]["metrics"]["remainingSec"] <= 300 - 98  # the machine advanced offline
 
 
 def test_publish_error_is_counted_and_the_loop_goes_on(tmp_path: Path):

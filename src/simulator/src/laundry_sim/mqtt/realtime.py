@@ -213,8 +213,10 @@ class RealtimeRunner:
             case Connected():
                 self._on_connected(device)
             case Disconnected(expected=False):
-                self._publish(device, device.poll())  # catch up before going offline
+                # The connection is already gone: go offline first, then catch up. An
+                # offline poll moves the machine but emits nothing and uses no seq.
                 device.disconnect()
+                device.poll()
             case Disconnected():
                 pass
             case CommandReceived(payload=payload):
