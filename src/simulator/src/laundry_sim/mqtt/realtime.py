@@ -131,12 +131,17 @@ class RealtimeRunner:
 
     def run(self) -> RunResult:
         """Run until the scenario ends or a stop is requested, then shut down cleanly."""
+        name = self._scenario.name if self._scenario is not None else "none"
+        LOGGER.info("run started: %d devices, scenario %s", len(self._devices), name)
         for link in self._links.values():
             link.start()
         try:
             ended_by = self._loop()
+            if ended_by == ENDED_STOPPED:
+                LOGGER.info("stop requested")
         finally:
             self._shutdown()
+        LOGGER.info("run ended: %s", ended_by)
         return RunResult(
             ended_by,
             self._published,
@@ -217,6 +222,7 @@ class RealtimeRunner:
                 # offline poll moves the machine but emits nothing and uses no seq.
                 device.disconnect()
                 device.poll()
+                LOGGER.info("%s lost the connection", device.device_id)
             case Disconnected():
                 pass
             case CommandReceived(payload=payload):
@@ -235,11 +241,15 @@ class RealtimeRunner:
     def _on_connected(self, device: Device) -> None:
         if device.device_id in self._connected_once:
             self._reconnects += 1
+            LOGGER.info("%s reconnected (%d reconnects so far)", device.device_id, self._reconnects)
+        else:
+            LOGGER.info("%s connected", device.device_id)
         self._connected_once.add(device.device_id)
         self._publish(device, device.connect())
         starting = self._scenario is not None and self._scenario_start is None
         if starting and self._all_connected_once():
             self._scenario_start = self._clock.now()
+            LOGGER.info("scenario %s started: all devices connected", self._scenario.name)
 
     # Time
 
