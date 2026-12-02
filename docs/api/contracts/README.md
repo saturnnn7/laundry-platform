@@ -79,6 +79,7 @@ Backend delivery: ack timeout 10 s. `unlock`, `start`, `stop`, `lock`, `setRepor
 11. `unlock` is allowed in `idle`, `finished` and `fault`. `showCode` with a `validUntil` already in the past is acked `ok` and shows nothing.
 12. Time is frozen during a fault. Clearing the fault goes to `idle` and drops program and step. `finished` reports `remainingSec` 0 and keeps `programId`; `idle` omits both.
 13. The door opens by itself 30 device seconds after `finished` (configurable), so the backend sees `finished` for at least that long.
+    The finished phase ends when the door opens, whether by itself after 30 s or earlier by a person; the phase then becomes idle. Clearing a fault aborts the cycle and unlocks the door.
 14. Metric units: `vibration` is a unitless index (0 to about 4), `currentA` is amperes, `temperatureC` is degrees Celsius. The backend does not threshold on metrics in v1; a fault comes only from phase `fault`.
 
 Backend mapping of ack reasons to API problems: `busy` -> `machine-busy`; `fault` -> `machine-unavailable`; `door_open` -> `command-failed` with a detail asking to close the door; `expired` and `invalid` -> `command-failed`.
