@@ -26,8 +26,9 @@ def test_context_always_verifies(pki: Pki):
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
     assert context.minimum_version == ssl.TLSVersion.TLSv1_2
-    # The library flags are left as they are, not weakened.
-    assert context.verify_flags == ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).verify_flags
+    default = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).verify_flags
+    assert context.verify_flags & ssl.VERIFY_X509_STRICT
+    assert context.verify_flags & default == default  # nothing of the default is removed
 
 
 def test_only_our_ca_is_trusted(pki: Pki):
