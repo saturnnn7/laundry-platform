@@ -1,7 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Telemetry.Domain/Laundry.Telemetry.Domain.csproj" />
     <ProjectReference Include="../Telemetry.Contracts/Laundry.Telemetry.Contracts.csproj" />
+    <ProjectReference Include="../../Resources/Resources.Contracts/Laundry.Resources.Contracts.csproj" />
     <ProjectReference Include="../../../BuildingBlocks/Domain/Laundry.BuildingBlocks.Domain.csproj" />
   </ItemGroup>
 </Project>
