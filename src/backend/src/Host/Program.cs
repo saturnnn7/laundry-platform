@@ -4,6 +4,7 @@ using Laundry.Host.Database;
 using Laundry.Host.Health;
 using Laundry.Host.OpenApi;
 using Laundry.Host.Routing;
+using Laundry.Resources.Api;
 using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,6 +13,11 @@ builder.Services.AddApiProblemDetails();
 builder.Services.AddEndpoints(typeof(Program).Assembly);
 builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddModules(builder.Configuration);
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddResourcesDevelopmentSeed(builder.Configuration);
+}
+
 builder.Services.AddHealth();
 builder.Services.AddApiDocs();
 builder.Services.AddAuthorization(options =>
