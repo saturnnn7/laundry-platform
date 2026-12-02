@@ -471,3 +471,46 @@ def test_same_seed_gives_the_same_messages(tmp_path: Path):
 
     assert once(3) == once(3)
     assert once(3) != once(4)
+
+
+def _log_run(tmp_path: Path, level: int, caplog) -> tuple[Harness, list[logging.LogRecord]]:
+    h = Harness(tmp_path, devices=1, scenario="idle")
+    client = h.clients["sim-0001"]
+    h.at(10, client.simulate_connection_lost)
+    h.at(20, client.simulate_connect)
+    h.at(30, h.runner.request_stop)
+    with caplog.at_level(level, logger="laundry_sim.mqtt"):
+        h.run()
+    return h, [r for r in caplog.records if r.name == "laundry_sim.mqtt"]
+
+
+def test_progress_is_logged_at_info(tmp_path: Path, caplog):
+    h, records = _log_run(tmp_path, logging.INFO, caplog)
+    messages = [r.getMessage() for r in records if r.levelno == logging.INFO]
+    assert any("run started: 1 devices, scenario idle" in m for m in messages)
+    assert "sim-0001 connected" in messages
+    assert any("scenario idle started" in m for m in messages)
+    assert "sim-0001 lost the connection" in messages
+    assert any(m.startswith("sim-0001 reconnected (1 reconnects") for m in messages)
+    assert "stop requested" in messages
+    assert "run ended: stopped" in messages
+    # Order: connected, lost, reconnected, stop, end.
+    order = [messages.index(m) for m in ("sim-0001 connected", "sim-0001 lost the connection")]
+    assert order == sorted(order)
+    assert messages.index("stop requested") < messages.index("run ended: stopped")
+
+
+def test_log_lines_hold_no_payload_values_or_key_paths(tmp_path: Path, caplog):
+    h, records = _log_run(tmp_path, logging.INFO, caplog)
+    boot_id = h.devices[0].boot_id
+    for record in records:
+        text = record.getMessage()
+        assert boot_id not in text
+        assert LOCATION not in text
+        for forbidden in (".key", ".crt", "PRIVATE", str(tmp_path)):
+            assert forbidden not in text
+
+
+def test_nothing_is_logged_at_info_when_the_level_is_warning(tmp_path: Path, caplog):
+    _, records = _log_run(tmp_path, logging.WARNING, caplog)
+    assert [r for r in records if r.levelno < logging.WARNING] == []
