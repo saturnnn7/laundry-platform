@@ -1,0 +1,8 @@
+# A connected device that does nothing: connect, then interval telemetry only.
+name = "idle"
+description = "Connect and stay idle."
+duration = 150
+
+[[step]]
+at = 0
+do = "connect"

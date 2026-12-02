@@ -1,0 +1,29 @@
+# A fault in the middle of a cycle, cleared on the device later.
+name = "fault"
+description = "A running cycle hits a drain fault, then the fault is cleared."
+duration = 200
+
+[[step]]
+at = 0
+do = "connect"
+
+[[step]]
+at = 5
+do = "command"
+command = "unlock"
+params = { displayName = "Anna" }
+
+[[step]]
+at = 8
+do = "command"
+command = "start"
+params = { programId = "eco-30", minutes = 10 }
+
+[[step]]
+at = 60
+do = "fault"
+code = "E_DRAIN"
+
+[[step]]
+at = 120
+do = "clear_fault"

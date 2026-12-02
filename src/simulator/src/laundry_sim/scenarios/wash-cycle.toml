@@ -1,0 +1,30 @@
+# A full session: button, code, unlock, and a 5 minute program to the end.
+name = "wash-cycle"
+description = "Button, code, unlock and a complete wash cycle."
+duration = 400
+
+[[step]]
+at = 0
+do = "connect"
+
+[[step]]
+at = 10
+do = "button"
+
+[[step]]
+at = 12
+do = "command"
+command = "showCode"
+params = { code = "7K2M9X", validUntil = { in_sec = 60 } }
+
+[[step]]
+at = 20
+do = "command"
+command = "unlock"
+params = { displayName = "Anna" }
+
+[[step]]
+at = 22
+do = "command"
+command = "start"
+params = { programId = "cotton-40", programName = "Cotton 40", minutes = 5 }

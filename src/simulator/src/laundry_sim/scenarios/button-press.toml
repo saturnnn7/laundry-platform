@@ -1,0 +1,18 @@
+# The resident presses the button and the backend answers with a code to show.
+name = "button-press"
+description = "Button press followed by a showCode command."
+duration = 60
+
+[[step]]
+at = 0
+do = "connect"
+
+[[step]]
+at = 5
+do = "button"
+
+[[step]]
+at = 6
+do = "command"
+command = "showCode"
+params = { code = "7K2M9X", validUntil = { in_sec = 60 } }
