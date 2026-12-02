@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Laundry.BuildingBlocks.Api;
@@ -7,6 +8,10 @@ public static class ProblemDetailsExtensions
 {
     public static IServiceCollection AddApiProblemDetails(this IServiceCollection services)
     {
+        // A request that cannot be bound answers 400 in every environment. By default
+        // Development throws instead, and the exception handler turns that into a 500.
+        services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
+
         services.AddProblemDetails(options =>
             options.CustomizeProblemDetails = context =>
             {

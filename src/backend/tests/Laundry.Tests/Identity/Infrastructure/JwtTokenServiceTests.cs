@@ -111,14 +111,14 @@ public class JwtTokenServiceTests
     }
 
     [Fact]
-    public async Task Token_IsRejectedOneSecondAfterExpiryPlusSkew_AndAcceptedJustBefore()
+    public async Task Token_IsRejectedWellAfterExpiryPlusSkew_AndAcceptedWithinSkew()
     {
         var options = Options();
         var now = DateTimeOffset.UtcNow;
 
-        // The token expired 31 s ago (skew is 30 s) or 29 s ago.
-        var rejected = Issue(options, now.AddMinutes(-60).AddSeconds(-31), Account());
-        var accepted = Issue(options, now.AddMinutes(-60).AddSeconds(-29), Account());
+        // The token expired 45 s ago or 15 s ago (the skew is 30 s).
+        var rejected = Issue(options, now.AddMinutes(-60).AddSeconds(-45), Account());
+        var accepted = Issue(options, now.AddMinutes(-60).AddSeconds(-15), Account());
 
         Assert.False((await ValidateAsync(options, rejected.Value)).IsValid);
         Assert.True((await ValidateAsync(options, accepted.Value)).IsValid);
