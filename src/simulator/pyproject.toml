@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Device simulator for the laundry platform"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "jsonschema>=4.26.0",
+]
 
 [project.scripts]
 laundry-sim = "laundry_sim.cli:main"
