@@ -6,25 +6,6 @@ public enum DeviceKind
     Dryer,
 }
 
-public enum MachinePhase
-{
-    Idle,
-    Running,
-    Finished,
-    Fault,
-}
-
-public enum MachineStep
-{
-    Fill,
-    Wash,
-    Rinse,
-    Spin,
-    Heat,
-    Dry,
-    Cool,
-}
-
 public enum DeviceState
 {
     Online,

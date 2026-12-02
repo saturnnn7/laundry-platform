@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Laundry.Telemetry.Application.Messages;
+using Laundry.Telemetry.Domain;
 using Laundry.Telemetry.Infrastructure;
 using LateApexEarlySpeed.Json.Schema;
 
