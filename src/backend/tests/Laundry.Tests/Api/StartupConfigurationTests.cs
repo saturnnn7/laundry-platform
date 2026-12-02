@@ -11,6 +11,7 @@ public class StartupConfigurationTests
         {
             builder.UseEnvironment("Testing");
             builder.UseSetting("Jwt:SigningKey", string.Empty);
+            builder.UseSetting("Telemetry:Mqtt:Enabled", "false");
         });
 
         var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());

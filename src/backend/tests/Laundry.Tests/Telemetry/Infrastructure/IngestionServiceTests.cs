@@ -2,6 +2,7 @@ using Laundry.Telemetry.Application.Ingestion;
 using Laundry.Telemetry.Application.Messages;
 using Laundry.Telemetry.Infrastructure.Ingestion;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -77,15 +78,22 @@ public class IngestionServiceTests
 
     private static IncomingMessage Message(int number) => new($"topic-{number:D3}", new byte[] { 1 }, false, T0);
 
-    private static (IngestionService Service, IngestionQueue Queue, FakeTelemetrySource Source) Create(ITelemetryMessageHandler handler, int capacity = 1000)
+    private static (IngestionService Service, IngestionQueue Queue, FakeTelemetrySource Source) Create(
+        ITelemetryMessageHandler handler, int capacity = 1000, FakeHostLifetime? lifetime = null)
     {
+        if (lifetime is null)
+        {
+            lifetime = new FakeHostLifetime();
+            lifetime.MarkStarted();
+        }
+
         var queue = new IngestionQueue(
             Options.Create(new IngestionOptions { QueueCapacity = capacity }), TimeProvider.System, NullLogger<IngestionQueue>.Instance);
         var source = new FakeTelemetrySource();
         var services = new ServiceCollection();
         services.AddScoped(_ => handler);
         var provider = services.BuildServiceProvider();
-        var service = new IngestionService(source, queue, provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<IngestionService>.Instance);
+        var service = new IngestionService(source, queue, provider.GetRequiredService<IServiceScopeFactory>(), lifetime, NullLogger<IngestionService>.Instance);
         return (service, queue, source);
     }
 
@@ -205,5 +213,39 @@ public class IngestionServiceTests
 
         Assert.True(source.Stopped);
         Assert.False(queue.TryEnqueue(Message(9)));
+    }
+
+    [Fact]
+    public async Task TheSource_IsNotStartedBeforeTheHostHasStarted_AndIsStartedAfter()
+    {
+        var lifetime = new FakeHostLifetime();
+        var (service, _, source) = Create(new FakeHandler(TimeSpan.Zero), lifetime: lifetime);
+
+        await service.StartAsync(CancellationToken.None);
+        await Task.Delay(300);
+        Assert.False(source.Started);
+
+        lifetime.MarkStarted();
+        await Wait.UntilAsync(() => source.Started);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.True(source.Stopped);
+    }
+
+    [Fact]
+    public async Task WhenTheHostStopsFirst_TheSourceIsNeverStarted_AndTheServiceEndsCleanly()
+    {
+        var lifetime = new FakeHostLifetime();
+        var (service, _, source) = Create(new FakeHandler(TimeSpan.Zero), lifetime: lifetime);
+        await service.StartAsync(CancellationToken.None);
+        await Task.Delay(100);
+
+        await service.StopAsync(CancellationToken.None);
+        lifetime.MarkStarted();
+        await Task.Delay(100);
+
+        Assert.False(source.Started);
+        Assert.False(source.Stopped);
+        Assert.True(service.ExecuteTask?.IsCompletedSuccessfully ?? true);
     }
 }

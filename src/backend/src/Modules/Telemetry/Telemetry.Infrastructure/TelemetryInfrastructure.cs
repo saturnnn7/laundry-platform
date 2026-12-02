@@ -2,6 +2,7 @@ using Laundry.Telemetry.Application.Ingestion;
 using Laundry.Telemetry.Application.Messages;
 using Laundry.Telemetry.Application.Storage;
 using Laundry.Telemetry.Infrastructure.Ingestion;
+using Laundry.Telemetry.Infrastructure.Mqtt;
 using Laundry.Telemetry.Infrastructure.Persistence;
 using Laundry.Telemetry.Infrastructure.Retention;
 using Laundry.Telemetry.Infrastructure.Storage;
@@ -43,13 +44,36 @@ public static class TelemetryInfrastructure
         services.AddSingleton<IngestionQueue>();
         services.AddSingleton<IMessageSink>(provider => provider.GetRequiredService<IngestionQueue>());
         services.AddScoped<ITelemetryMessageHandler, TelemetryMessageHandler>();
-        // The default source receives nothing. The real source is registered later and replaces it.
-        services.TryAddSingleton<ITelemetrySource, NoopTelemetrySource>();
+        AddMqtt(services, configuration);
 
         // Migrations first, then the cleanup and the ingestion: hosted services start in registration order.
         services.AddHostedService<TelemetryMigrationService>();
         services.AddHostedService<ReadingCleanupService>();
         services.AddHostedService<IngestionService>();
         return services;
+    }
+
+    // One connection serves as the source and as the command publisher. When MQTT is off, the source
+    // receives nothing and the publisher answers NotConnected.
+    private static void AddMqtt(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<IValidateOptions<MqttOptions>, MqttOptionsValidator>();
+        services.AddSingleton<IPostConfigureOptions<MqttOptions>, MqttOptionsPostConfigure>();
+        services.AddOptions<MqttOptions>()
+            .Bind(configuration.GetSection(MqttOptions.SectionName))
+            .ValidateOnStart();
+
+        var enabled = configuration.GetValue<bool?>($"{MqttOptions.SectionName}:Enabled") ?? true;
+        if (enabled)
+        {
+            services.AddSingleton<MqttBackendClient>();
+            services.AddSingleton<ITelemetrySource>(provider => provider.GetRequiredService<MqttBackendClient>());
+            services.AddSingleton<ICommandPublisher>(provider => provider.GetRequiredService<MqttBackendClient>());
+        }
+        else
+        {
+            services.AddSingleton<ITelemetrySource, NoopTelemetrySource>();
+            services.AddSingleton<ICommandPublisher, NotConnectedCommandPublisher>();
+        }
     }
 }

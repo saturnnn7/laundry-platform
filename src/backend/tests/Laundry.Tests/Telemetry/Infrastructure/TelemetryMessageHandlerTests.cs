@@ -409,11 +409,25 @@ public class TelemetryMessageHandlerTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task TopicWithANonAsciiCharacter_IsDroppedAsInvalid()
+    {
+        await using var host = await CreateHostAsync();
+        // The escape keeps this source file ASCII, and the topic really holds a non-ASCII character.
+        var topic = "v1/0f1e2d3c-4b5a-4968-8777-665544332211/s\u00e4m-0001/telemetry";
+        Assert.Contains(topic, c => c > 127);
+
+        var result = await HandleAsync(host, new IncomingMessage(topic, Encoding.UTF8.GetBytes("{}"), false, T0));
+
+        Assert.Equal(HandleResult.Dropped(HandleDropReason.TopicInvalid), result);
+        await AssertNothingStoredAsync(host);
+    }
+
+    [Fact]
     public async Task RandomInput_NeverThrowsFromTheHandler()
     {
         await using var host = await CreateHostAsync();
         var random = new Random(4242);
-        var topics = TelemetryTestData.All.Select(l => Msg(l, T0).Topic).Append("junk").Append("").Append("v1/\u0001/00e4/telemetry").ToList();
+        var topics = TelemetryTestData.All.Select(l => Msg(l, T0).Topic).Append("junk").Append("").Append("v1/0f1e2d3c-4b5a-4968-8777-665544332211/s\u00e4m-0001/telemetry").ToList();
 
         for (var i = 0; i < 300; i++)
         {
@@ -426,6 +440,13 @@ public class TelemetryMessageHandlerTests(PostgresFixture postgres)
         }
 
         await AssertNothingStoredAsync(host);
+    }
+
+    private static FakeHostLifetime StartedLifetime()
+    {
+        var lifetime = new FakeHostLifetime();
+        lifetime.MarkStarted();
+        return lifetime;
     }
 
     // ---- restart and the whole pipeline
@@ -453,6 +474,7 @@ public class TelemetryMessageHandlerTests(PostgresFixture postgres)
             source,
             host.Queue,
             host.ScopeFactory,
+            StartedLifetime(),
             NullLogger<IngestionService>.Instance);
         await service.StartAsync(CancellationToken.None);
         await Wait.UntilAsync(() => source.Started);

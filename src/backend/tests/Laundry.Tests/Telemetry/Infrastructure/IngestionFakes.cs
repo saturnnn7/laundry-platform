@@ -1,6 +1,7 @@
 using Laundry.Resources.Contracts;
 using Laundry.Telemetry.Application.Ingestion;
 using Laundry.Telemetry.Application.Messages;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Laundry.Tests.Telemetry.Infrastructure;
@@ -99,4 +100,22 @@ internal static class Wait
             await Task.Delay(10);
         }
     }
+}
+
+// A host lifetime a test moves by hand.
+internal sealed class FakeHostLifetime : IHostApplicationLifetime
+{
+    private readonly CancellationTokenSource _started = new();
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly CancellationTokenSource _stopped = new();
+
+    public CancellationToken ApplicationStarted => _started.Token;
+
+    public CancellationToken ApplicationStopping => _stopping.Token;
+
+    public CancellationToken ApplicationStopped => _stopped.Token;
+
+    public void MarkStarted() => _started.Cancel();
+
+    public void StopApplication() => _stopping.Cancel();
 }

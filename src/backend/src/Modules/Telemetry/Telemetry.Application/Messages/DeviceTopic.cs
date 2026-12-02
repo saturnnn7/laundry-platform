@@ -41,6 +41,22 @@ public sealed partial record DeviceTopic(Guid LocationId, string DeviceId, Devic
         return true;
     }
 
+    // The topic a command is published on. A bad id is a bug in the caller.
+    public static string FormatCommandTopic(Guid locationId, string deviceId)
+    {
+        if (locationId == Guid.Empty)
+        {
+            throw new ArgumentException("The location id must not be empty.", nameof(locationId));
+        }
+
+        if (!IsDeviceId(deviceId))
+        {
+            throw new ArgumentException("The device id is not valid.", nameof(deviceId));
+        }
+
+        return $"{Prefix}/{locationId:D}/{deviceId}/cmd";
+    }
+
     public static bool IsDeviceId(string? value) => value is not null && DeviceIdPattern().IsMatch(value);
 
     // Only the 36-character form with dashes; no braces and no spaces.
