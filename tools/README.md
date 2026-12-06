@@ -2,9 +2,10 @@
 
 Helper scripts for this repository. More tools will be added here.
 
-Each tool is a pair of files: a `.ps1` wrapper that you run, and a `.sh` script that runs inside a
-container. They need Docker. Run them in PowerShell from the repo root. The one exception is
-`check-licenses`: it needs only the .NET SDK and no Docker, and its `.sh` is a wrapper that runs on Linux too.
+Most tools are a pair of files: a `.ps1` wrapper that you run, and a `.sh` script that runs inside a
+container. They need Docker. Run them in PowerShell from the repo root. Three tools differ: `new-module` is a
+`.ps1` only and needs only the .NET SDK; `check-licenses` needs only the .NET SDK and no Docker, and its `.sh` is a
+wrapper that runs on Linux too; `demo` is a `.ps1` only and needs Docker, the .NET SDK and uv.
 
 ## gen-certs
 
@@ -38,6 +39,19 @@ only the .NET SDK. It stops if the module folder already exists and never overwr
 .\tools\new-module.ps1 -Name Identity
 ```
 
+## demo
+
+Runs the whole demo: broker and database, the Host, a demo account, the simulator, and checks of a clean stop, a
+killed simulator and an unknown device. It asks you to press Ctrl+C in the simulator window and in the Host window.
+It needs the .NET SDK, Docker, uv, the certificates and the Host secrets, and it stops what it started.
+
+```powershell
+.\tools\demo.ps1
+.\tools\demo.ps1 -CheckOnly
+```
+
+The steps and the prerequisites: [demo script](../src/backend/README.md#demo-script).
+
 ## check-licenses
 
 Checks the license of every NuGet package of the backend solution, transitive packages included (04, section 6:
@@ -46,6 +60,7 @@ permissive licenses only). It lists the packages with `dotnet list package --inc
 `<license type="expression">` element. The logic is one C# file, `tools/check-licenses.cs`, run by the .NET 10
 SDK; it uses no package. This tool does not need Docker. It restores the solution first if the assets files are
 missing, and it changes no tracked file.
+The CI job `backend` runs it after the build.
 
 ```powershell
 .\tools\check-licenses.ps1

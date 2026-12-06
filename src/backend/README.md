@@ -127,6 +127,27 @@ valid reading updates the state of the machine and is stored; a device that is s
 while running, or 180 seconds in any other phase, counts as offline. A message that fails inside the Host is
 logged and lost: nothing is retried.
 
+## Demo script
+
+[tools/demo.ps1](../../tools/demo.ps1) runs the whole demo by itself. It works in Windows PowerShell 5.1 and in PowerShell 7. Run it from the repo root:
+
+```powershell
+.\tools\demo.ps1
+.\tools\demo.ps1 -CheckOnly
+```
+
+`-CheckOnly` runs only the checks of step 1 and starts nothing. `-TimeLimitSeconds` (default 300) limits the watch of the cycle in step 6. `-Until n` (2 to 10, default 10) runs the steps up to and including step n, then cleans up and prints the summary; for example `.	oolsdemo.ps1 -Until 4` stops after the demo account.
+
+The steps, in order: (1) it checks the prerequisites and changes nothing; (2) it starts the broker and PostgreSQL with `docker compose up -d --wait`; (3) it builds the Host (own limit of 180 seconds), starts it in Development in its own window and waits until `/health/ready` answers Healthy (limit 60 seconds); (4) it registers a new demo account and logs in; (5) it starts the simulator with two devices in its own window; (6) it prints every change of the two machines (online, phase) until both cycles have finished; (7) the person stops the simulator with Ctrl+C, and the script measures how fast both devices turn offline; (8) it starts the simulator again, kills the whole process tree while the machines are idle, and measures how fast both turn offline (the last will); (9) it runs five devices for about 15 seconds and checks that `sim-0005`, which the seed does not know, creates no machine, and prints the Host log lines that mention it; (10) the person stops the Host with Ctrl+C, and the script checks that it ended by itself; (11) it prints one line per step with OK or FAILED. At the end it stops what it started: the simulator windows, the Host and, only if the script started them, the containers (`docker compose stop`, never `down`). The exit code is 0 only when every step was OK.
+
+Prerequisites: the .NET 10 SDK, Docker with Compose, and uv. Certificates for five devices: `.\tools\gen-certs.ps1 -Devices 5`. The signing key and the connection string for the Host, as in [Secrets and configuration](#secrets-and-configuration). The port 5080 must be free. Step 1 reports what is missing and how to fix it.
+
+The script asks the person to press Ctrl+C twice, each time in one named window: in the window titled "DEMO simulator (run 1)" in step 7, and in the window titled "DEMO Host" in step 10. The other windows are stopped by the script.
+
+Every run uses new simulator seeds. The seed gives the boot id of a device, and with the same seed the Host sees an old boot and keeps the old state, so the machine would look dead.
+
+The log folder `laundry-demo-<date and time>` is new for every run and is under the temp folder of the user. It holds `build.log` (the build of the Host), `host.log` (its first line is "host window started"; then the Host output, shown in the Host window too) and `host-run.ps1` (the launcher of the Host window). The script prints the folder at the start and in the summary.
+
 ## Demo by hand
 
 This shows the whole path: simulator, broker, Host, database and the REST routes. Use one PowerShell window per
@@ -178,6 +199,7 @@ in [docs/api/rest-endpoints.md](../../docs/api/rest-endpoints.md#machines).
 
 5. Run the simulator (window 3) with two devices. The boot id of a device comes from `--seed`, so give every run a
    new seed; a repeated seed looks like an old boot and the Host keeps the old state.
+   The demo script does this itself.
 
    ```powershell
    cd src\simulator
