@@ -12,7 +12,7 @@ public class HealthTests
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
-            TestJwt.Apply(builder);
+            TestHostSettings.Apply(builder);
             builder.UseSetting("ConnectionStrings:Postgres", connectionString);
         });
 

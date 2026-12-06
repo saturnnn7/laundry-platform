@@ -126,7 +126,7 @@ public class ResourcesSeedTests(PostgresFixture postgres)
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment(environment);
-            TestJwt.Apply(builder);
+            TestHostSettings.Apply(builder);
             builder.UseSetting("ConnectionStrings:Postgres", connectionString);
             builder.UseSetting("Database:MigrateOnStartup", "true");
         });

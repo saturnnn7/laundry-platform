@@ -1,7 +1,7 @@
 # Backend
 
 The backend is a .NET 10 modular monolith. The Host is the only runnable project.
-The Identity module (accounts, login, JWT access tokens) exists. Other modules come later.
+The Identity module (accounts, login, JWT access tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. Other modules come later.
 
 ## Requirements
 
@@ -15,7 +15,9 @@ src/backend
   src/Host                      runnable web app: wiring, health checks, OpenAPI
   src/BuildingBlocks/Domain     Result and Error types
   src/BuildingBlocks/Api        endpoint registration, ProblemDetails helpers
-  src/Modules/Identity          the Identity module (five projects, see below)
+  src/Modules/Identity          accounts, login, JWT tokens
+  src/Modules/Resources         machines (washers and dryers) and the development seed
+  src/Modules/Telemetry         MQTT messages, machine state, readings, machine routes
   tests/Laundry.Tests           unit, API, architecture and database tests (xUnit)
 ```
 
@@ -73,26 +75,193 @@ Settings that are not secret are in `src/Host/appsettings.json`:
 It is `false` by default. `src/Host/appsettings.Development.json` sets it to `true`.
 In another environment set `Database__MigrateOnStartup` to `true` for the first start.
 
-## Broker connection
+## Telemetry settings
 
-The Host connects to the MQTT broker with mutual TLS and reads the device messages. The settings are in
-the section `Telemetry:Mqtt`:
+The Host connects to the MQTT broker with mutual TLS, reads the device messages and keeps the state of
+each machine. The settings below have defaults in code. Set them in `appsettings*.json` or with environment
+variables: a double underscore replaces the colon, for example `Telemetry__Mqtt__Enabled`.
+
+`Telemetry:Mqtt`:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `Enabled` | `true` | `false` turns the connection off (no files needed) |
+| `Enabled` | `true` | `false` turns the broker connection off. No certificate files are needed then |
 | `Host` | `localhost` | a host name, not an IP address: the broker certificate has no IP entry |
 | `Port` | `8883` | 1 to 65535 |
 | `ClientId` | `laundry-backend` | one process per client id |
 | `CaCertificatePath` | none | the CA file, the only trust anchor |
-| `ClientCertificatePath`, `ClientKeyPath` | none | the backend certificate and key (PEM files) |
-| `KeepAliveSeconds` | `30` | |
+| `ClientCertificatePath` | none | the backend certificate (PEM) |
+| `ClientKeyPath` | none | the backend private key (PEM) |
+| `KeepAliveSeconds` | `30` | 1 to 65535 |
 
-Only paths are set, never key content. A relative path starts at the Host folder. In Development the paths
-point to the `certs` folder in the repo root (see [infra/compose/README.md](../../infra/compose/README.md#certificates)).
-In another environment set them with environment variables, for example `Telemetry__Mqtt__CaCertificatePath`.
-With `Enabled` true the Host does not start when a file is missing. If the broker itself is down, the Host
-starts and keeps trying to connect. The tests set `Enabled` to `false`, so they need no broker.
+`Telemetry:Ingestion`, `Telemetry:Retention` and `Seed:Resources`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Telemetry:Ingestion:QueueCapacity` | `2000` | messages waiting for the handler, 1 to 100000. A full queue drops new messages |
+| `Telemetry:Retention:ReadingsAge` | `3.00:00:00` | raw readings older than this are deleted (3 days) |
+| `Telemetry:Retention:Interval` | `01:00:00` | how often the cleanup runs (1 hour) |
+| `Telemetry:Retention:BatchSize` | `10000` | rows deleted per statement |
+| `Seed:Resources:LocationId` | `0f1e2d3c-4b5a-4968-8777-665544332211` | the location of the seeded machines |
+| `Seed:Resources:Kind` | `washer` | `washer` or `dryer`, in any letter case |
+| `Seed:Resources:Count` | `4` | 1 to 100 machines `sim-0001`, `sim-0002`, ... |
+
+The seed runs only in Development, at start, after the migrations. It creates the machines that are missing and
+sets the kind of its own machines to `Kind`. It never changes a machine of another location and never renames one.
+
+The certificate settings are paths only. A key is never put into a setting or a file in git. The Host reads
+three files: `ca.crt`, `backend.crt` and `backend.key`. A relative path starts at the Host folder
+(`src/backend/src/Host`). In Development the paths point to the `certs` folder in the repo root; make the files
+with `tools\gen-certs.ps1` (see [infra/compose/README.md](../../infra/compose/README.md#certificates)). In another
+environment set the three paths with environment variables. With `Enabled` true the Host does not start when
+a file is missing. If the broker itself is down, the Host starts and keeps trying to connect. The tests set
+`Enabled` to `false`, so they need no broker.
+
+## What the Host does with a message
+
+The Host subscribes to `v1/+/+/telemetry`, `v1/+/+/status` and `v1/+/+/event`. It drops a message and writes one
+line to the log (never the payload) when the payload is larger than 64 KiB, is not valid JSON, breaks the schema
+in `docs/api/contracts`, comes from a device that is not a machine of the Resources module, carries another
+location than the machine, or is a reading of another kind than the machine (a washer reading for a dryer). A
+valid reading updates the state of the machine and is stored; a device that is silent for more than 30 seconds
+while running, or 180 seconds in any other phase, counts as offline. A message that fails inside the Host is
+logged and lost: nothing is retried.
+
+## Demo by hand
+
+This shows the whole path: simulator, broker, Host, database and the REST routes. Use one PowerShell window per
+long-running program. Commands run from the repo root unless a line says otherwise. The machine routes are described
+in [docs/api/rest-endpoints.md](../../docs/api/rest-endpoints.md#machines).
+
+1. Start the stack and make certificates for 5 devices. Both containers must be healthy. The script makes only
+   what is missing and prints `kept` for the rest.
+
+   ```powershell
+   docker compose -f infra/compose/compose.yaml up -d --wait
+   .\tools\gen-certs.ps1 -Devices 5
+   ```
+
+2. Start the Host in Development (window 1). The two secrets above must be set. `dotnet run` uses
+   `launchSettings.json`, which sets Development and port 5080.
+
+   ```powershell
+   cd src\backend
+   dotnet run --project src/Host
+   ```
+
+   Expected log lines: `Resources seed done: 4 created, 0 updated, 0 unchanged, 0 skipped.` on the first start
+   (`0 created, ... 4 unchanged` later), `Connected to the broker and subscribed to 3 topics.` and
+   `Now listening on: http://localhost:5080`.
+
+3. Register once, log in and keep the token (window 2). Swagger UI works too: http://localhost:5080/swagger.
+
+   ```powershell
+   $base = 'http://localhost:5080/api/v1'
+   $body = @{ email = 'demo@example.com'; password = '<password of 10 to 128 characters>' } | ConvertTo-Json
+   Invoke-RestMethod "$base/auth/register" -Method Post -ContentType 'application/json' -Body $body
+   $token = (Invoke-RestMethod "$base/auth/login" -Method Post -ContentType 'application/json' -Body $body).accessToken
+   $auth = @{ Authorization = "Bearer $token" }
+   $location = '0f1e2d3c-4b5a-4968-8777-665544332211'
+   ```
+
+   The token lasts 60 minutes. A second `register` with the same email gives 409; use only the login line then.
+   Expected: the register call returns an `id`, and `$token` is not empty.
+
+4. Show the machines before any device runs. The four seeded machines have never reported, or reported long ago:
+   `online` is `False` and `cycleState` is `unknown`.
+
+   ```powershell
+   $list = { (Invoke-RestMethod "$base/locations/$location/machines" -Headers $auth).items |
+     Format-Table deviceId, kind, online, cycleState, @{ n = 'step'; e = { $_.lastReading.step } }, @{ n = 'remainingSec'; e = { $_.lastReading.remainingSec } }, lastSeenAt }
+   & $list
+   ```
+
+5. Run the simulator (window 3) with two devices. The boot id of a device comes from `--seed`, so give every run a
+   new seed; a repeated seed looks like an old boot and the Host keeps the old state.
+
+   ```powershell
+   cd src\simulator
+   uv run laundry-sim run wash-cycle --devices 2 --speed 30 --seed 31 --location-id 0f1e2d3c-4b5a-4968-8777-665544332211
+   ```
+
+   The scenario takes about 400 seconds. At 22 seconds the cycle starts. At `--speed 30` the five-minute
+   program lasts about 10 seconds, so use `--speed 5` (about 60 seconds) to watch the steps.
+
+6. Call the list again (window 2) every few seconds, for example `while ($true) { & $list; Start-Sleep 5 }`.
+   Expected: sim-0001 and sim-0002 are `online True` with `cycleState` `idle`, then `running` with a `step`
+   (`fill`, `wash`, `rinse`, `spin`) and a falling `remainingSec`, then `finished` (for a moment) and `idle`.
+   Readings arrive every 10 seconds while running and every 60 seconds otherwise, and at once when the phase changes.
+   One machine in detail: `Invoke-RestMethod "$base/machines/<machineId>" -Headers $auth`, with a `machineId` from the list.
+
+7. Stop the simulator with Ctrl+C (window 3). It tells the broker that the devices go offline, and prints a line
+   with `ended_by=stopped`. Call the list: sim-0001 and sim-0002 show `online False` and `cycleState unknown` at
+   once. `lastSeenAt` and the last readings stay.
+
+8. Start it again with a new seed (`--seed 32`) and wait until the machines are online. Then kill the process
+   (window 2), so the device cannot say goodbye:
+
+   ```powershell
+   Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'laundry[-_]sim' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+   ```
+
+   Call the list after a few seconds: both machines are `online False`. The broker published the last will of
+   each device. Without the last will a machine would go offline anyway after the silence limit (30 s running,
+   180 s otherwise).
+
+9. Run with five devices and a new seed. The Host has only four machines, so sim-0005 is dropped:
+
+   ```powershell
+   uv run laundry-sim run wash-cycle --devices 5 --speed 30 --seed 33 --location-id 0f1e2d3c-4b5a-4968-8777-665544332211
+   ```
+
+   The Host log shows lines such as `Dropped a message of an unknown device on v1/.../sim-0005/telemetry.` The list
+   still has four machines: nothing is created for an unknown device. Stop the run with Ctrl+C.
+
+10. Restart the Host: Ctrl+C in window 1, then `dotnet run --project src/Host` again. Call the list. The states are
+    kept in the database: `lastSeenAt` and the last readings of each machine are still there. No machine whose last
+    reading is older than the silence limit is `online`, even if it was online when the Host stopped.
+
+Thresholds: a machine is online for 30 seconds after its last reading while its phase is `running`, and for 180
+seconds in any other phase. The age is counted from the time the Host received the reading.
+
+## Dryer demo
+
+The seed sets the kind of its own machines. In window 1 stop the Host, set the kind and start it again:
+
+```powershell
+$env:Seed__Resources__Kind = 'dryer'
+dotnet run --project src/Host
+```
+
+The log says `Resources seed done: 0 created, 4 updated, ...` and the list shows `kind dryer`. Run the simulator with
+a dryer and a new seed:
+
+```powershell
+uv run laundry-sim run wash-cycle --devices 2 --speed 30 --seed 41 --kind dryer --location-id 0f1e2d3c-4b5a-4968-8777-665544332211
+```
+
+The machines go online as dryers. A device of the other kind is dropped (`kind differs`). To switch back, stop the
+Host, run `Remove-Item Env:Seed__Resources__Kind` and start it again: the seed sets the kind back to `washer`.
+
+## Notes
+
+- The silence limits use the time the Host received a reading, not the time in the message. A simulator run with
+  `--speed` below 1 reports less often than the limit and looks offline.
+- Retained status messages of earlier runs stay on the broker. When the location of an old run differs, the Host
+  logs `Dropped a message with the wrong location ...` after a start. This is harmless. To clear them, find the
+  volume name with `docker volume ls` (it is `laundry_mosquitto-data` here), stop the stack, remove only that volume
+  and start again. This deletes the data of the broker only, not the database:
+
+  ```powershell
+  docker compose -f infra/compose/compose.yaml down
+  docker volume rm laundry_mosquitto-data
+  docker compose -f infra/compose/compose.yaml up -d --wait
+  ```
+
+- `dotnet run` uses `launchSettings.json`, which forces Development. To start with another environment use
+  `dotnet run --no-launch-profile` and set `ASPNETCORE_ENVIRONMENT` and the URL yourself.
+- The tests need Docker (PostgreSQL by Testcontainers). The four broker tests run only when the stack is up and the
+  certificates exist; otherwise they are skipped with a reason.
 
 ## Running and testing
 
