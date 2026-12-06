@@ -28,6 +28,7 @@ public static class TelemetryInfrastructure
         services.AddScoped<ITelemetryUnitOfWork>(provider => provider.GetRequiredService<TelemetryDbContext>());
         services.AddScoped<IMachineStateRepository, MachineStateRepository>();
         services.AddScoped<IReadingStore, ReadingStore>();
+        services.AddScoped<IMachineStateReader, MachineStateReader>();
         services.AddScoped<IDeviceEventStore, DeviceEventStore>();
 
         services.TryAddSingleton(TimeProvider.System);

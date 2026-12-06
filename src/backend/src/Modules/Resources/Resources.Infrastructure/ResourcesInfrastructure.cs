@@ -22,6 +22,7 @@ public static class ResourcesInfrastructure
         services.AddScoped<IResourcesUnitOfWork>(provider => provider.GetRequiredService<ResourcesDbContext>());
 
         services.AddScoped<IMachineLookup, MachineLookup>();
+        services.AddScoped<IMachineCatalog, MachineCatalog>();
 
         services.AddHostedService<ResourcesMigrationService>();
         return services;

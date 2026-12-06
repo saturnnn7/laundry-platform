@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far only the Identity routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity and Machines routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -230,3 +230,145 @@ These rules apply from the first feature route that needs them.
 - Lists use cursor pagination: `{ items, nextCursor }`.
 - POST requests that create bookings, holds and session starts take an `Idempotency-Key` header.
 - Errors are ProblemDetails with a `type` slug, as above.
+
+## Machines
+
+The current state of washers and dryers. Both routes are under `/api/v1` and need a token. Any signed-in user may call them for now; per-laundry authorization arrives with the Laundries module. They are shown in Swagger under the tag `Machines`.
+
+| Method | Path | Purpose | Auth |
+|---|---|---|---|
+| GET | `/api/v1/machines/{machineId}` | Read one machine with its current state | token required |
+| GET | `/api/v1/locations/{locationId}/machines` | List the machines of a location, one page at a time | token required |
+
+`machineId` and `locationId` are GUIDs. A value that is not a GUID does not match the route and gives the plain 404 `not-found`.
+
+### The machine object
+
+| Field | Type | Meaning |
+|---|---|---|
+| `machineId` | text, a GUID | |
+| `locationId` | text, a GUID | |
+| `deviceId` | text | the device id of the machine (`sim-0001`) |
+| `name` | text | |
+| `kind` | text | `washer` or `dryer` |
+| `online` | boolean | `true` while the machine reports. It turns `false` when the device went offline or sent nothing for 30 s (running) or 180 s (idle, finished, fault) |
+| `cycleState` | text | `unknown`, `idle`, `running`, `finished` or `fault`. It is `unknown` whenever `online` is `false` |
+| `lastSeenAt` | text or null | UTC, ISO-8601 (ends with `Z`). When the last reading arrived. `null` if the machine never reported |
+| `lastReading` | object or null | the last known readings, below. `null` if the machine never reported |
+
+`lastReading` stays available when the machine is offline, so a client can show the last known values. Its fields:
+
+| Field | Type |
+|---|---|
+| `step` | text or null: `fill`, `wash`, `rinse`, `spin`, `heat`, `dry` or `cool` |
+| `programId` | text or null |
+| `remainingSec` | whole number or null, in device time |
+| `doorClosed` | boolean |
+| `locked` | boolean |
+| `vibration` | number or null, a unitless index |
+| `currentA` | number or null, amperes |
+| `temperatureC` | number or null, degrees Celsius |
+| `faultCode` | text or null, set while the phase is `fault` |
+
+### GET /api/v1/machines/{machineId}
+
+Success: 200 with the machine object.
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No valid token |
+| 404 | `machine-not-found` | No machine has this id |
+
+Example response for a running machine:
+
+```
+200 OK
+Content-Type: application/json
+
+{
+  "machineId": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55",
+  "locationId": "0f1e2d3c-4b5a-4968-8777-665544332211",
+  "deviceId": "sim-0001",
+  "name": "Simulator 0001",
+  "kind": "washer",
+  "online": true,
+  "cycleState": "running",
+  "lastSeenAt": "2026-12-02T12:00:40.125Z",
+  "lastReading": {
+    "step": "wash",
+    "programId": "cottons-40",
+    "remainingSec": 1260,
+    "doorClosed": true,
+    "locked": true,
+    "vibration": 1.42,
+    "currentA": 2.31,
+    "temperatureC": 39.8,
+    "faultCode": null
+  }
+}
+```
+
+Example response for a machine that never reported:
+
+```
+200 OK
+Content-Type: application/json
+
+{
+  "machineId": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e56",
+  "locationId": "0f1e2d3c-4b5a-4968-8777-665544332211",
+  "deviceId": "sim-0002",
+  "name": "Simulator 0002",
+  "kind": "washer",
+  "online": false,
+  "cycleState": "unknown",
+  "lastSeenAt": null,
+  "lastReading": null
+}
+```
+
+### GET /api/v1/locations/{locationId}/machines
+
+Lists the machines of one location ordered by `machineId`, with the same state as above. Pages use a cursor.
+
+Query parameters:
+
+| Parameter | Rule |
+|---|---|
+| `limit` | Whole number from 1 to 100. Default 50 |
+| `cursor` | The `nextCursor` of the previous page. Leave it out for the first page. Treat it as opaque text |
+
+Success: 200 with `application/json`.
+
+| Field | Type |
+|---|---|
+| `items` | list of machine objects |
+| `nextCursor` | text, or `null` on the last page |
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invalid-limit` | `limit` is below 1 or above 100 |
+| 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
+| 400 | `bad-request` | `limit` is not a number |
+| 401 | `unauthorized` | No valid token |
+| 404 | `location-not-found` | The first page has no machines. Until the Laundries module exists, a location is known only by its machines |
+
+A page after the last machine is not an error: it has no items and `nextCursor` is `null`.
+
+Example response:
+
+```
+200 OK
+Content-Type: application/json
+
+{
+  "items": [ { "machineId": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "deviceId": "sim-0001", "kind": "washer", "online": true, "cycleState": "running" } ],
+  "nextCursor": "AZfDoFt-fC6fQTpteyweVQ"
+}
+```
+
+The items in this example are shortened; each one has all the fields of the machine object.
