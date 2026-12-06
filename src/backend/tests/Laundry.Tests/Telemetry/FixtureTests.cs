@@ -15,11 +15,11 @@ public class FixtureTests
     {
         var counts = TelemetryTestData.All.GroupBy(l => l.ParsedTopic.Channel).ToDictionary(g => g.Key, g => g.Count());
 
-        Assert.Equal(88, counts[DeviceChannel.Telemetry]);
-        Assert.Equal(7, counts[DeviceChannel.Status]);
+        Assert.Equal(100, counts[DeviceChannel.Telemetry]);
+        Assert.Equal(8, counts[DeviceChannel.Status]);
         Assert.Equal(3, counts[DeviceChannel.Event]);
-        Assert.Equal(9, counts[DeviceChannel.CommandAck]);
-        Assert.Equal(107, TelemetryTestData.All.Count);
+        Assert.Equal(11, counts[DeviceChannel.CommandAck]);
+        Assert.Equal(122, TelemetryTestData.All.Count);
     }
 
     [Theory]
