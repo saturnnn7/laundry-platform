@@ -1,0 +1,7 @@
+# Packages that may pass without an allowed license expression.
+# One line per exception and per version: PackageId | Version | reason
+# All three fields are required. The version must match the resolved version the tool prints,
+# so an upgrade of the package has to be looked at again.
+# Add a line only as a written decision, never to make a run pass.
+MQTTnet | 5.2.0.1603 | The package metadata names a license file instead of an expression. The file inside the package is the MIT license. Read the license text again when the version changes.
+xunit.abstractions | 2.0.3 | The package metadata has only a licenseUrl. The package is part of xUnit.net, which uses the Apache-2.0 license. Check the license text again when the version changes.
