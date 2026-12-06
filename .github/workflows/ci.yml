@@ -41,5 +41,9 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore
 
+      - name: License check
+        working-directory: .
+        run: bash tools/check-licenses.sh
+
       - name: Test
         run: dotnet test --configuration Release --no-build
