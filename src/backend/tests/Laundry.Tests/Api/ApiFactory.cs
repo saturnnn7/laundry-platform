@@ -9,7 +9,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        TestJwt.Apply(builder);
+        TestHostSettings.Apply(builder);
         builder.ConfigureTestServices(services => services.AddEndpoints(typeof(TestEndpoint).Assembly));
     }
 }

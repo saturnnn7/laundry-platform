@@ -47,7 +47,7 @@ public class MachineApiTests(PostgresFixture postgres)
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
-            TestJwt.Apply(builder);
+            TestHostSettings.Apply(builder);
             builder.UseSetting("ConnectionStrings:Postgres", connectionString);
             builder.UseSetting("Database:MigrateOnStartup", "true");
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock));
