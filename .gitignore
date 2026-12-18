@@ -33,6 +33,7 @@ __pycache__/
 *.tfvars
 !*.tfvars.example
 crash.log
+*.tfplan
 
 # editors and OS
 .idea/
