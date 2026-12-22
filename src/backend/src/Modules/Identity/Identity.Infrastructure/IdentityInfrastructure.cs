@@ -20,6 +20,10 @@ public static class IdentityInfrastructure
         services.AddDbContext<IdentityDbContext>((provider, options) =>
             options.UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>(), IdentityDbContext.ConfigureNpgsql));
 
+        // One stateless hasher for the real check and for the dummy check of an unknown email.
+        // Registered first, so the framework's scoped registration is skipped.
+        services.AddSingleton<IPasswordHasher<ApplicationUser>, PasswordHasher<ApplicationUser>>();
+
         services
             .AddIdentityCore<ApplicationUser>(options =>
             {
@@ -30,6 +34,10 @@ public static class IdentityInfrastructure
                 options.Password.RequireNonAlphanumeric = false;
                 options.Password.RequiredUniqueChars = 1;
                 options.User.RequireUniqueEmail = true;
+
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = LockoutRules.MaxFailedAttempts;
+                options.Lockout.DefaultLockoutTimeSpan = LockoutRules.Duration;
 
                 // Any address accepted by Email is allowed as a user name.
                 options.User.AllowedUserNameCharacters = string.Empty;

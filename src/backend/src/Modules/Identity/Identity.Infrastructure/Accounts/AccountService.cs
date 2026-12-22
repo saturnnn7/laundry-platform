@@ -65,10 +65,28 @@ internal sealed class AccountService(
             return Result.Failure<AccountInfo>(IdentityErrors.InvalidCredentials);
         }
 
-        if (!await users.CheckPasswordAsync(user, password))
+        // The password is always verified, so a locked account costs the same work as a wrong
+        // password. While locked the result is ignored: no failure is counted and the lockout
+        // is not extended. A correct password does not end a lockout.
+        var locked = await users.IsLockedOutAsync(user);
+        var passwordCorrect = await users.CheckPasswordAsync(user, password);
+        if (locked)
         {
             return Result.Failure<AccountInfo>(IdentityErrors.InvalidCredentials);
         }
+
+        if (!passwordCorrect)
+        {
+            await users.AccessFailedAsync(user);
+            if (await users.IsLockedOutAsync(user))
+            {
+                logger.LogInformation("Account {AccountId} is locked out after repeated failed logins.", user.Id);
+            }
+
+            return Result.Failure<AccountInfo>(IdentityErrors.InvalidCredentials);
+        }
+
+        await users.ResetAccessFailedCountAsync(user);
 
         return ToInfo(user);
     }
