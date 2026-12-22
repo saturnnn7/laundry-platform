@@ -1,7 +1,7 @@
 # Backend
 
 The backend is a .NET 10 modular monolith. The Host is the only runnable project.
-The Identity module (accounts, login, JWT access tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. Other modules come later.
+The Identity module (accounts, email confirmation, login, JWT access tokens, refresh tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. Other modules come later.
 
 ## Requirements
 
@@ -15,7 +15,7 @@ src/backend
   src/Host                      runnable web app: wiring, health checks, OpenAPI
   src/BuildingBlocks/Domain     Result and Error types
   src/BuildingBlocks/Api        endpoint registration, ProblemDetails helpers
-  src/Modules/Identity          accounts, login, JWT tokens
+  src/Modules/Identity          accounts, email confirmation, login, JWT and refresh tokens
   src/Modules/Resources         machines (washers and dryers) and the development seed
   src/Modules/Telemetry         MQTT messages, machine state, readings, machine routes
   tests/Laundry.Tests           unit, API, architecture and database tests (xUnit)
@@ -74,6 +74,85 @@ Settings that are not secret are in `src/Host/appsettings.json`:
 `Database:MigrateOnStartup` tells the Host to apply the database migrations before it accepts requests.
 It is `false` by default. `src/Host/appsettings.Development.json` sets it to `true`.
 In another environment set `Database__MigrateOnStartup` to `true` for the first start.
+
+## Account settings
+
+Added for registration, confirmation and tokens. Same rules as above: a double underscore replaces the colon in an
+environment variable.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RateLimiting:Enabled` | `true` (in `appsettings.json`) | `false` turns the per-address limits off. The tests set it to `false`; leave it `true` elsewhere |
+| `ForwardedHeaders:TrustedNetworks` | empty list (in `appsettings.json`) | CIDR networks whose proxies may set `X-Forwarded-For` and `X-Forwarded-Proto`, for example `172.16.0.0/12`. Empty means only loopback |
+| `Email:Smtp:Host` | none; `127.0.0.1` in Development | the mail server |
+| `Email:Smtp:Port` | none; `1025` in Development | 1 to 65535 |
+| `Email:Smtp:From` | none; `no-reply@laundry-platform.local` in Development | the sender address, a plain address |
+| `Email:PublicBaseUrl` | none; `http://localhost:5080` in Development | the public address of the Host, an absolute http or https URL without a query. Links in emails start with it |
+
+The Email settings are checked when a mail is sent, not at start, so a Host without them still starts. Registration then
+still works, but no email goes out (a Warning is logged) and the person has to use resend-confirmation later.
+Mail is sent over plain SMTP without TLS and without a login: it is meant for the local mail catcher below. A real mail
+server needs another sender.
+
+### The numbers
+
+| What | Value | Where in the code |
+|---|---|---|
+| Register, login, confirm-email | 10 calls per minute per address | `BuildingBlocks/Api/RateLimiting/RateLimitRules.cs` |
+| Resend confirmation | 3 calls per 10 minutes per address | `RateLimitRules.cs` |
+| Refresh and logout (one shared limit) | 30 calls per minute per address | `RateLimitRules.cs` |
+| Resend cooldown per account | 1 email per 60 seconds | `RateLimitRules.cs` (`ResendConfirmationAccount`) |
+| Lockout | 5 wrong passwords, locked for 15 minutes | `Identity.Domain/LockoutRules.cs` |
+| Confirmation link | valid 24 hours | `Identity.Domain/ConfirmationRules.cs` |
+| Access token | 60 minutes | `Jwt:AccessTokenMinutes` in `appsettings.json` |
+| Refresh token | 7 days, counted again at every refresh, no maximum age | `Identity.Domain/RefreshTokenRules.cs` |
+| Refresh token cleanup | every hour, deletes rows that expired more than one day ago | `RefreshTokenRules.cs` |
+
+An IPv6 address is counted as its /64 prefix. The limits are kept in memory, so a restart resets them and they are per process.
+
+### Proxy trust
+
+Behind a reverse proxy every request seems to come from the proxy. The Host takes the client address from
+`X-Forwarded-For` only when the request arrives from a network in `ForwardedHeaders:TrustedNetworks`. Anyone else can send
+that header too, so it is ignored for them and the real remote address is used. Without this a caller could pick a new
+"address" for every request and escape the limits.
+
+- The default list is empty, which means only loopback (`127.0.0.0/8` and `::1`) is trusted. A deploy has to name its proxy network on purpose.
+- Only the last value of `X-Forwarded-For` is used (`ForwardLimit` is 1). That is the value the trusted proxy added itself. Earlier values were written by the client or by hops we do not trust.
+- Only `X-Forwarded-For` and `X-Forwarded-Proto` are read. `X-Forwarded-Host` is ignored.
+- `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` makes the .NET host add its own forwarded headers middleware at the start of the pipeline and trust every sender. Our code removes that registration and installs its own middleware with the settings above, so the variable can stay set (the cloud compose file sets it) without widening the trust.
+
+### Local mail catcher
+
+The compose file has `mailpit`, a catcher that shows every email the Host sends and delivers none. Start it from the repo root:
+
+```
+docker compose -f infra/compose/compose.yaml up -d
+```
+
+The inbox is at http://127.0.0.1:8025. To confirm an account: register, open the email in the inbox and open its link in a browser.
+The link starts with `Email:PublicBaseUrl`, so the Host must run on that address. The local values of the Email settings are in
+`appsettings.Development.json`, so the Host has to run in Development (`dotnet run` does that). Messages are lost when the container is removed.
+
+### Confirm-email is a GET
+
+`GET /api/v1/auth/confirm-email` changes state (it confirms the account). It is a GET because the link is opened in a
+browser from an email and there is no frontend that could send a POST. It needs the secret token from the email, it is
+limited per address, and opening it twice is safe: the second call answers 200 as well.
+
+### Cloud settings for this Part
+
+Environment variables the cloud Host needs (names only; the values belong to the deploy):
+
+| Variable | Meaning |
+|---|---|
+| `Email__Smtp__Host` | the mail server |
+| `Email__Smtp__Port` | its port |
+| `Email__Smtp__From` | the sender address |
+| `Email__PublicBaseUrl` | the public address of the Host, for example `https://laundry-platform.duckdns.org` |
+| `ForwardedHeaders__TrustedNetworks__0` | the Docker network that holds the reverse proxy, in CIDR form. Without it the limits see only the proxy address |
+| `Database__MigrateOnStartup` | `true`, because the migration `AddRefreshTokens` creates the refresh token table |
+| `RateLimiting__Enabled` | `true` by default; leave it unset |
 
 ## Telemetry settings
 
@@ -136,7 +215,7 @@ logged and lost: nothing is retried.
 .\tools\demo.ps1 -CheckOnly
 ```
 
-`-CheckOnly` runs only the checks of step 1 and starts nothing. `-TimeLimitSeconds` (default 300) limits the watch of the cycle in step 6. `-Until n` (2 to 10, default 10) runs the steps up to and including step n, then cleans up and prints the summary; for example `.	oolsdemo.ps1 -Until 4` stops after the demo account.
+`-CheckOnly` runs only the checks of step 1 and starts nothing. `-TimeLimitSeconds` (default 300) limits the watch of the cycle in step 6. `-Until n` (2 to 10, default 10) runs the steps up to and including step n, then cleans up and prints the summary; for example `.\tools\demo.ps1 -Until 4` stops after the demo account.
 
 The steps, in order: (1) it checks the prerequisites and changes nothing; (2) it starts the broker and PostgreSQL with `docker compose up -d --wait`; (3) it builds the Host (own limit of 180 seconds), starts it in Development in its own window and waits until `/health/ready` answers Healthy (limit 60 seconds); (4) it registers a new demo account and logs in; (5) it starts the simulator with two devices in its own window; (6) it prints every change of the two machines (online, phase) until both cycles have finished; (7) the person stops the simulator with Ctrl+C, and the script measures how fast both devices turn offline; (8) it starts the simulator again, kills the whole process tree while the machines are idle, and measures how fast both turn offline (the last will); (9) it runs five devices for about 15 seconds and checks that `sim-0005`, which the seed does not know, creates no machine, and prints the Host log lines that mention it; (10) the person stops the Host with Ctrl+C, and the script checks that it ended by itself; (11) it prints one line per step with OK or FAILED. At the end it stops what it started: the simulator windows, the Host and, only if the script started them, the containers (`docker compose stop`, never `down`). The exit code is 0 only when every step was OK.
 
@@ -332,7 +411,12 @@ They need no other setup: they create their own random signing key and databases
 
 ## Known limitations
 
-- No email confirmation. `emailConfirmed` stays `false`.
-- No refresh tokens and no token revocation. A token is valid for 60 minutes.
-- No lockout and no rate limiting on login and register.
-- Register shows whether an email is already taken (409 `email-taken`).
+- The access token lives on after logout or after a refresh token is revoked, for up to 60 minutes.
+- A retry with an old refresh token ends the whole login: there is no grace period. A client must not retry a refresh call with the old token.
+- There is no plan for key rotation. Changing `Jwt:SigningKey` invalidates every access token and leaves the refresh tokens valid.
+- Register answers 409 `email-taken`, which shows that an email is registered (accepted, D-22).
+- Resend-confirmation answers the same in every case, but a real send takes longer (a mail server round trip), so timing can differ.
+- Confirmation links depend on the Data Protection keys. If the keys are lost, old links stop working and resend-confirmation makes a new one.
+- The Hosting request log is set to Warning so a token in a URL is not logged. A reverse proxy access log may still contain it.
+- The rate limits and the resend cooldown are in memory: they are per process and a restart resets them.
+- Mail goes over plain SMTP without TLS and a login (see Account settings).
