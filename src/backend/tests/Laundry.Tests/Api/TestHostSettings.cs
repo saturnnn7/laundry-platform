@@ -8,6 +8,8 @@ public static class TestHostSettings
     {
         TestJwt.Apply(builder);
         DisableMqtt(builder);
+        // Tests that exercise the limiter switch it on again.
+        builder.UseSetting("RateLimiting:Enabled", "false");
     }
 
     public static void DisableMqtt(IWebHostBuilder builder) => builder.UseSetting("Telemetry:Mqtt:Enabled", "false");
