@@ -8,23 +8,27 @@ public sealed record LoginCommand(string? Email, string? Password)
     public override string ToString() => $"LoginCommand {{ Email = {Email}, Password = *** }}";
 }
 
-public sealed class LoginHandler(IAccountService accounts, ITokenService tokens)
+public sealed record LoginTokens(AccessToken Access, RefreshToken Refresh);
+
+public sealed class LoginHandler(IAccountService accounts, ITokenService tokens, IRefreshTokenService refreshTokens)
 {
-    public async Task<Result<AccessToken>> HandleAsync(LoginCommand command, CancellationToken cancellationToken)
+    public async Task<Result<LoginTokens>> HandleAsync(LoginCommand command, CancellationToken cancellationToken)
     {
         // The answer must not reveal whether an email exists, and the password policy is not applied here.
         var email = Email.Create(command.Email);
         if (email.IsFailure || string.IsNullOrEmpty(command.Password))
         {
-            return Result.Failure<AccessToken>(IdentityErrors.InvalidCredentials);
+            return Result.Failure<LoginTokens>(IdentityErrors.InvalidCredentials);
         }
 
         var account = await accounts.VerifyCredentialsAsync(email.Value, command.Password, cancellationToken);
         if (account.IsFailure)
         {
-            return Result.Failure<AccessToken>(account.Error);
+            return Result.Failure<LoginTokens>(account.Error);
         }
 
-        return tokens.Issue(account.Value);
+        var access = tokens.Issue(account.Value);
+        var refresh = await refreshTokens.IssueAsync(account.Value.Id, cancellationToken);
+        return new LoginTokens(access, refresh);
     }
 }

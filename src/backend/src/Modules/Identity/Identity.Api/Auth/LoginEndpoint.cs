@@ -15,6 +15,7 @@ internal sealed class LoginEndpoint : IEndpoint
             .AllowAnonymous()
             .RequireRateLimit(RateLimitRules.Login)
             .WithName("Login")
+            .NoStore()
             .WithTags("Auth")
             .Produces<TokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -32,7 +33,6 @@ internal sealed class LoginEndpoint : IEndpoint
             return result.Error.ToProblem();
         }
 
-        var token = result.Value;
-        return Results.Ok(new TokenResponse(token.Value, token.ExpiresAt.UtcDateTime));
+        return Results.Ok(TokenResponse.From(result.Value));
     }
 }

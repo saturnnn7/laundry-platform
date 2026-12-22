@@ -59,6 +59,7 @@ public static class IdentityInfrastructure
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<ITokenService, JwtTokenService>();
+        services.AddScoped<IRefreshTokenService, RefreshTokenService>();
 
         services.AddHostedService<IdentityMigrationService>();
         return services;

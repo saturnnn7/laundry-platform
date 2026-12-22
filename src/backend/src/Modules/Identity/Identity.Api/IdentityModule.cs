@@ -25,6 +25,7 @@ public static class IdentityModule
             policy => policy.RequireAuthenticatedUser().AddRequirements(new ConfirmedEmailRequirement()));
         services.AddScoped<RegisterHandler>();
         services.AddScoped<LoginHandler>();
+        services.AddScoped<RefreshHandler>();
         services.AddScoped<GetMeHandler>();
         services.AddScoped<ConfirmEmailHandler>();
         services.AddScoped<ResendConfirmationHandler>();

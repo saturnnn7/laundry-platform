@@ -31,7 +31,7 @@ Every other route needs a token unless it is marked anonymous.
 
 ### Token
 
-- The token is a JWT signed with HS256. It is valid for 60 minutes. There is no refresh token.
+- The token is a JWT signed with HS256. It is valid for 60 minutes. A refresh token (below) gets a new one without a password.
 - Send it in the header `Authorization: Bearer <token>`.
 - The account id is in the claim `sub`. The other claims are `iss` (`laundry-platform`), `aud` (`laundry-api`), `iat`, `nbf` and `exp`. There is no email and no role in the token.
 - A missing, malformed, expired or wrongly signed token all give the same answer: 401 `unauthorized` with the header `WWW-Authenticate: Bearer`. The answer does not say why the token failed.
@@ -134,6 +134,10 @@ Success: 200 with `application/json`.
 | `accessToken` | text, the JWT |
 | `tokenType` | text, always `Bearer` |
 | `expiresAt` | text, UTC, ISO-8601 (ends with `Z`), 60 minutes after the login |
+| `refreshToken` | text, a random secret, see POST /api/v1/auth/refresh |
+| `refreshTokenExpiresAt` | text, UTC, ISO-8601, 7 days after the login |
+
+The answer carries `Cache-Control: no-store`.
 
 Errors:
 
@@ -158,7 +162,7 @@ Example response:
 200 OK
 Content-Type: application/json
 
-{ "accessToken": "<token>", "expiresAt": "2027-01-01T10:00:00Z", "tokenType": "Bearer" }
+{ "accessToken": "<token>", "expiresAt": "2027-01-01T10:00:00Z", "tokenType": "Bearer", "refreshToken": "<refresh-token>", "refreshTokenExpiresAt": "2027-01-08T09:00:00Z" }
 ```
 
 Example error:
@@ -168,6 +172,36 @@ Example error:
 Content-Type: application/problem+json
 
 { "type": "invalid-credentials", "title": "Unauthorized", "status": 401, "detail": "Email or password is wrong.", "traceId": "<trace-id>" }
+```
+
+### POST /api/v1/auth/refresh
+
+Anonymous. Trades a refresh token for a new access token and a new refresh token. Request body (JSON): `refreshToken`, text.
+
+Success: 200, the same body as login (`accessToken`, `tokenType`, `expiresAt`, `refreshToken`, `refreshTokenExpiresAt`) with
+`Cache-Control: no-store`. The old refresh token stops working at once. The new one is valid for 7 days from now, so a client that
+refreshes at least once a week stays signed in.
+
+A refresh token is a secret: keep it out of logs and URLs, and use it once. Only its hash is stored on the server.
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `bad-request` | The body is missing or is not valid JSON, or `refreshToken` is missing or empty |
+| 401 | `invalid-refresh-token` | Unknown, expired, revoked or already used token, or the account is gone. All give the same answer, so it does not say why |
+| 429 | `too-many-requests` | More than 30 calls from one client address in one minute. The header `Retry-After` gives the whole seconds until the window ends |
+
+Example request and response:
+
+```
+POST /api/v1/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "<refresh-token>" }
+
+200 OK
+{ "accessToken": "<token>", "expiresAt": "2027-01-01T11:00:00Z", "tokenType": "Bearer", "refreshToken": "<new-refresh-token>", "refreshTokenExpiresAt": "2027-01-08T10:00:00Z" }
 ```
 
 ### GET /api/v1/me
@@ -229,15 +263,16 @@ No current route uses it. The Laundries routes (create a laundry, join with an i
 |---|---|---|
 | `password-too-short` | 400 | register |
 | `password-too-long` | 400 | register |
-| `bad-request` | 400 | register, login |
+| `bad-request` | 400 | register, login, refresh |
 | `invalid-credentials` | 401 | login |
+| `invalid-refresh-token` | 401 | refresh |
 | `unauthorized` | 401 | `/me` and every other protected route |
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
 | `invalid-confirmation-token` | 400 | confirm-email |
 | `email-not-confirmed` | 403 | routes that need a confirmed email (none yet) |
 | `email-invalid` | 400 | register, resend-confirmation |
-| `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation |
+| `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation, refresh |
 | `internal-error` | 500 | any route, for a bug; the body has no details |
 
 ## Errors
