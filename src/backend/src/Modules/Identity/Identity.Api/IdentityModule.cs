@@ -1,4 +1,5 @@
 using Laundry.BuildingBlocks.Api;
+using Laundry.Identity.Api.Auth;
 using Laundry.Identity.Api.Authentication;
 using Laundry.Identity.Application;
 using Laundry.Identity.Infrastructure;
@@ -16,6 +17,9 @@ public static class IdentityModule
         services.AddScoped<RegisterHandler>();
         services.AddScoped<LoginHandler>();
         services.AddScoped<GetMeHandler>();
+        services.AddScoped<ConfirmEmailHandler>();
+        services.AddScoped<ResendConfirmationHandler>();
+        services.AddSingleton<IConfirmationCooldown, RateLimiterConfirmationCooldown>();
         services.AddEndpoints(typeof(IdentityModule).Assembly);
         return services;
     }

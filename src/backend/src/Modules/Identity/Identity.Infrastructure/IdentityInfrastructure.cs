@@ -43,8 +43,11 @@ public static class IdentityInfrastructure
                 // Any address accepted by Email is allowed as a user name.
                 options.User.AllowedUserNameCharacters = string.Empty;
             })
-            .AddEntityFrameworkStores<IdentityDbContext>();
+            .AddEntityFrameworkStores<IdentityDbContext>()
+            .AddDefaultTokenProviders();
 
+        services.AddDataProtection();
+        services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = ConfirmationRules.TokenLifetime);
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
 

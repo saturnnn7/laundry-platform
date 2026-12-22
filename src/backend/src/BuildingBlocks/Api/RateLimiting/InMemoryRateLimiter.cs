@@ -82,6 +82,7 @@ public sealed class InMemoryRateLimiter(TimeProvider time, int maxKeys = InMemor
         RateLimitRules.Login => (RateLimitRules.LoginPermits, TimeSpan.FromSeconds(RateLimitRules.LoginWindowSeconds)),
         RateLimitRules.ConfirmEmail => (RateLimitRules.ConfirmEmailPermits, TimeSpan.FromSeconds(RateLimitRules.ConfirmEmailWindowSeconds)),
         RateLimitRules.ResendConfirmation => (RateLimitRules.ResendConfirmationPermits, TimeSpan.FromSeconds(RateLimitRules.ResendConfirmationWindowSeconds)),
+        RateLimitRules.ResendConfirmationAccount => (RateLimitRules.ResendConfirmationAccountPermits, TimeSpan.FromSeconds(RateLimitRules.ResendConfirmationAccountWindowSeconds)),
         RateLimitRules.Refresh => (RateLimitRules.RefreshPermits, TimeSpan.FromSeconds(RateLimitRules.RefreshWindowSeconds)),
         _ => throw new ArgumentException($"Unknown rate limit policy '{policy}'.", nameof(policy)),
     };

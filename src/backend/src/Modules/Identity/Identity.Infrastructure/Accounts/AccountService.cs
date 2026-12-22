@@ -2,9 +2,13 @@ using Laundry.BuildingBlocks.Domain;
 using Laundry.Identity.Application;
 using Laundry.Identity.Domain;
 using Laundry.Identity.Infrastructure.Persistence;
+using System.Text;
+using Laundry.Identity.Infrastructure.Mail;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Laundry.Identity.Infrastructure.Accounts;
@@ -12,6 +16,8 @@ namespace Laundry.Identity.Infrastructure.Accounts;
 internal sealed class AccountService(
     UserManager<ApplicationUser> users,
     DummyPasswordHash dummyHash,
+    IEmailSender emailSender,
+    IOptions<EmailOptions> emailOptions,
     ILogger<AccountService> logger) : IAccountService
 {
     private static readonly Error InternalError = Error.Failure("internal-error", "An internal error occurred.");
@@ -89,6 +95,77 @@ internal sealed class AccountService(
         await users.ResetAccessFailedCountAsync(user);
 
         return ToInfo(user);
+    }
+
+    public async Task<Result> ConfirmEmailAsync(string? userId, string? token, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!Guid.TryParse(userId, out var id) || id == Guid.Empty || string.IsNullOrEmpty(token))
+        {
+            return Result.Failure(IdentityErrors.InvalidConfirmationToken);
+        }
+
+        string decoded;
+        try
+        {
+            decoded = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+        }
+        catch (FormatException)
+        {
+            return Result.Failure(IdentityErrors.InvalidConfirmationToken);
+        }
+
+        var user = await users.FindByIdAsync(id.ToString());
+        if (user is null)
+        {
+            return Result.Failure(IdentityErrors.InvalidConfirmationToken);
+        }
+
+        var result = await users.ConfirmEmailAsync(user, decoded);
+        return result.Succeeded ? Result.Success() : Result.Failure(IdentityErrors.InvalidConfirmationToken);
+    }
+
+    public async Task<AccountInfo?> FindUnconfirmedAsync(Email email, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var user = await users.FindByEmailAsync(email.Value);
+        if (user is null || user.EmailConfirmed)
+        {
+            return null;
+        }
+
+        var info = ToInfo(user);
+        return info.IsSuccess ? info.Value : null;
+    }
+
+    public async Task SendConfirmationEmailAsync(AccountInfo account, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var user = await users.FindByIdAsync(account.Id.Value.ToString());
+            if (user is null)
+            {
+                return;
+            }
+
+            var token = await users.GenerateEmailConfirmationTokenAsync(user);
+            var encoded = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+            var link = emailOptions.Value.Validate().Url($"api/v1/auth/confirm-email?userId={account.Id.Value}&token={encoded}");
+
+            await emailSender.SendAsync(
+                new EmailMessage(
+                    account.Email.Value,
+                    "Confirm your email address",
+                    $"Open this link to confirm your email address:\n\n{link}\n\nIf you did not register, ignore this email.\n"),
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is EmailDeliveryException or InvalidOperationException or ArgumentException)
+        {
+            // The type only: the message of a delivery error can name an address.
+            logger.LogWarning("The confirmation email for account {AccountId} was not sent: {Kind}", account.Id.Value, ex.GetType().Name);
+        }
     }
 
     public async Task<Result<AccountInfo>> GetByIdAsync(AccountId id, CancellationToken cancellationToken)

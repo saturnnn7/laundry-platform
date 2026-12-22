@@ -24,6 +24,13 @@ public sealed class RegisterHandler(IAccountService accounts)
             return Result.Failure<AccountInfo>(password.Error);
         }
 
-        return await accounts.RegisterAsync(email.Value, command.Password!, cancellationToken);
+        var result = await accounts.RegisterAsync(email.Value, command.Password!, cancellationToken);
+        if (result.IsSuccess)
+        {
+            // A failed email does not fail the registration: the person can ask for another one.
+            await accounts.SendConfirmationEmailAsync(result.Value, cancellationToken);
+        }
+
+        return result;
     }
 }

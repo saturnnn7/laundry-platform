@@ -16,6 +16,12 @@ public static class TestHostSettings
         // Tests that exercise the limiter switch it on again.
         builder.UseSetting("RateLimiting:Enabled", "false");
 
+        // Complete settings, so the real validation passes; the fake sender below never connects.
+        builder.UseSetting("Email:Smtp:Host", "127.0.0.1");
+        builder.UseSetting("Email:Smtp:Port", "1025");
+        builder.UseSetting("Email:Smtp:From", "no-reply@laundry-platform.local");
+        builder.UseSetting("Email:PublicBaseUrl", "http://localhost:5080");
+
         // No test host opens an SMTP connection. Tests read the messages with
         // factory.Services.GetRequiredService<FakeEmailSender>().
         builder.ConfigureTestServices(services =>

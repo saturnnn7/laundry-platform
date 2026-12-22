@@ -23,6 +23,8 @@ Accounts and login. The routes below are under `/api/v1`.
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | Create an account | anonymous |
 | POST | `/api/v1/auth/login` | Get an access token | anonymous |
+| GET | `/api/v1/auth/confirm-email` | Confirm the email with the link from the email | anonymous |
+| POST | `/api/v1/auth/resend-confirmation` | Ask for a new confirmation email | anonymous |
 | GET | `/api/v1/me` | Read the account of the token | token required |
 
 Every other route needs a token unless it is marked anonymous.
@@ -92,6 +94,30 @@ Content-Type: application/problem+json
 
 { "type": "email-taken", "title": "Conflict", "status": 409, "detail": "An account with this email already exists.", "traceId": "<trace-id>" }
 ```
+
+### Confirmation email
+
+Register sends one plain text email with the subject `Confirm your email address`. It holds a link
+`<PublicBaseUrl>/api/v1/auth/confirm-email?userId=<id>&token=<token>`. The token is valid for 24 hours. If the
+email cannot be sent, register still answers 201; the person asks for another one with resend-confirmation.
+
+### GET /api/v1/auth/confirm-email
+
+Anonymous. Query: `userId` and `token`, both from the link. Success: 200 `{ "emailConfirmed": true }`. It answers the
+same when the account is already confirmed, because mail scanners often open links first.
+
+Every failure gives the same answer: 400 `invalid-confirmation-token` (unknown or malformed user id, wrong, changed,
+expired or missing token). There is no 404 for an unknown user.
+
+This is a GET that changes state, on purpose: the link is opened from an email in a browser, which can only send a GET.
+It needs the secret token and is limited per address (10 calls a minute).
+
+### POST /api/v1/auth/resend-confirmation
+
+Anonymous. Request body (JSON): `email`. It always answers 202 `{ "status": "accepted" }`, whether the email is unknown,
+already confirmed, waiting for its cooldown (one email per account per minute), or the sending failed. A new email goes out
+only for a known, unconfirmed account that is not on cooldown. A malformed email is 400 `email-invalid`, like register.
+It is limited per address: 3 calls in 10 minutes.
 
 ### POST /api/v1/auth/login
 
@@ -193,7 +219,6 @@ Content-Type: application/problem+json
 
 | `type` | Status | Route |
 |---|---|---|
-| `email-invalid` | 400 | register |
 | `password-too-short` | 400 | register |
 | `password-too-long` | 400 | register |
 | `bad-request` | 400 | register, login |
@@ -201,7 +226,9 @@ Content-Type: application/problem+json
 | `unauthorized` | 401 | `/me` and every other protected route |
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
-| `too-many-requests` | 429 | register, login |
+| `invalid-confirmation-token` | 400 | confirm-email |
+| `email-invalid` | 400 | register, resend-confirmation |
+| `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation |
 | `internal-error` | 500 | any route, for a bug; the body has no details |
 
 ## Errors
