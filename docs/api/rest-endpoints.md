@@ -99,6 +99,8 @@ Anonymous. Checks the email and password and returns an access token.
 
 Request body (JSON): `email` and `password`, both text. The password rules of register are not applied here.
 
+After 5 wrong passwords in a row the account is locked for 15 minutes. While it is locked every login answers like a wrong password (401 `invalid-credentials`, the same body, no `Retry-After`, no hint), even with the correct password. Attempts during the lockout are not counted and do not extend it. A correct login resets the count.
+
 Success: 200 with `application/json`.
 
 | Field | Type |
@@ -111,7 +113,7 @@ Errors:
 
 | Status | `type` | When |
 |---|---|---|
-| 401 | `invalid-credentials` | Wrong password, unknown email, malformed email, or a missing or empty password. All give the same answer, so it does not show whether an email exists |
+| 401 | `invalid-credentials` | Wrong password, unknown email, malformed email, a missing or empty password, or a locked account. All give the same answer, so it does not show whether an email exists or whether the account is locked |
 | 400 | `bad-request` | The body is missing or is not valid JSON |
 | 429 | `too-many-requests` | More than 10 calls from one client address in one minute. The header `Retry-After` gives the whole seconds until the window ends |
 
