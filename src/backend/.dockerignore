@@ -1,0 +1,26 @@
+# Build output and editor files
+**/bin/
+**/obj/
+.vs/
+*.user
+TestResults/
+
+# Local secrets and certificates
+**/.env
+**/.env.*
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+**/secrets.json
+*.pem
+*.key
+*.pfx
+*.crt
+certs/
+
+# Tests are not referenced by the Host
+tests/
+
+# Not needed in the image
+Dockerfile
+.dockerignore
+*.md
