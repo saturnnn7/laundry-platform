@@ -6,12 +6,17 @@ using Laundry.Identity.Domain;
 using Laundry.Identity.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Laundry.Identity.Infrastructure.Tokens;
 
 // The client gets 32 random bytes as base64url text. The database keeps the SHA-256 of the UTF-8
 // bytes of that text, as 64 lowercase hex characters, so a copy of the table cannot be used to refresh.
-internal sealed class RefreshTokenService(IdentityDbContext db, IAccountService accounts, TimeProvider time) : IRefreshTokenService
+internal sealed class RefreshTokenService(
+    IdentityDbContext db,
+    IAccountService accounts,
+    TimeProvider time,
+    ILogger<RefreshTokenService> logger) : IRefreshTokenService
 {
     public async Task<RefreshToken> IssueAsync(AccountId account, CancellationToken cancellationToken)
     {
@@ -45,6 +50,24 @@ internal sealed class RefreshTokenService(IdentityDbContext db, IAccountService 
             .ExecuteUpdateAsync(set => set.SetProperty(r => r.UsedAt, now), cancellationToken);
         if (changed != 1)
         {
+            // Not usable. If it was already used, someone shows it a second time: end the whole login.
+            // The revoke is committed here, so the 401 does not undo it.
+            var usedBefore = await db.RefreshTokens.AsNoTracking()
+                .Where(r => r.Id == current.Id)
+                .Select(r => r.UsedAt != null)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (usedBefore)
+            {
+                await db.RefreshTokens
+                    .Where(r => r.FamilyId == current.FamilyId && r.RevokedAt == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(r => r.RevokedAt, now), cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                logger.LogWarning(
+                    "A used refresh token was presented again. Family {FamilyId} of account {AccountId} is revoked.",
+                    current.FamilyId,
+                    current.UserId);
+            }
+
             return invalid;
         }
 
@@ -60,6 +83,24 @@ internal sealed class RefreshTokenService(IdentityDbContext db, IAccountService 
         await transaction.CommitAsync(cancellationToken);
 
         return new RefreshedSession(account.Value, next);
+    }
+
+    public async Task RevokeFamilyAsync(string token, CancellationToken cancellationToken)
+    {
+        var hash = Hash(token);
+        var familyId = await db.RefreshTokens.AsNoTracking()
+            .Where(r => r.TokenHash == hash)
+            .Select(r => (Guid?)r.FamilyId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (familyId is null)
+        {
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        await db.RefreshTokens
+            .Where(r => r.FamilyId == familyId && r.RevokedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.RevokedAt, now), cancellationToken);
     }
 
     private (RefreshToken Token, RefreshTokenRow Row) NewRow(Guid userId, Guid familyId)

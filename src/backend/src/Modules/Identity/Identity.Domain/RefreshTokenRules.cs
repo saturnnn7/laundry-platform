@@ -7,4 +7,9 @@ public static class RefreshTokenRules
 
     // Random bytes in a token, before base64url.
     public const int TokenBytes = 32;
+
+    // The cleanup runs this often and deletes rows that expired more than KeepExpiredFor ago.
+    public static readonly TimeSpan CleanupInterval = TimeSpan.FromHours(1);
+
+    public static readonly TimeSpan KeepExpiredFor = TimeSpan.FromDays(1);
 }

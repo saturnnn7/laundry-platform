@@ -105,6 +105,17 @@ public class RefreshTokenTests(PostgresFixture postgres)
             return (long)(await command.ExecuteScalarAsync())!;
         }
 
+        public Task<HttpResponseMessage> LogoutAsync(string? token) =>
+            Client.PostAsJsonAsync("/api/v1/auth/logout", new { refreshToken = token });
+
+        public Task<List<RefreshTokenRow>> RowsAsync() => InDbAsync(db => db.RefreshTokens.AsNoTracking().ToListAsync());
+
+        public async Task<RefreshTokenRow> RowOfAsync(string token)
+        {
+            var hash = RefreshTokenService.Hash(token);
+            return await InDbAsync(db => db.RefreshTokens.AsNoTracking().SingleAsync(r => r.TokenHash == hash));
+        }
+
         public ValueTask DisposeAsync() => factory.DisposeAsync();
     }
 
@@ -273,9 +284,11 @@ public class RefreshTokenTests(PostgresFixture postgres)
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => setup.RefreshAsync(pair.Refresh)));
 
+        // The state of the family after a race is not asserted: the losers count as reuse and may
+        // revoke the new token of the winner.
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
         Assert.Equal(9, responses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
-        Assert.Equal(2, await setup.InDbAsync(db => db.RefreshTokens.CountAsync()));
+        Assert.DoesNotContain(responses, r => (int)r.StatusCode >= 500);
     }
 
     [Fact]
@@ -344,6 +357,227 @@ public class RefreshTokenTests(PostgresFixture postgres)
             Assert.DoesNotContain(token, logs);
             Assert.DoesNotContain(RefreshTokenService.Hash(token), logs);
         }
+    }
+
+    [Fact]
+    public async Task ReuseOfAUsedTokenRevokesTheWholeFamilyAndOnlyThat()
+    {
+        await using var setup = await CreateAsync();
+        var a = await setup.RegisterAndLoginAsync();
+        var other = await ReadPairAsync(await setup.LoginAsync());
+        var b = await ReadPairAsync(await setup.RefreshAsync(a.Refresh));
+
+        var reuse = await setup.RefreshAsync(a.Refresh);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, reuse.StatusCode);
+        var rowA = await setup.RowOfAsync(a.Refresh);
+        var rowB = await setup.RowOfAsync(b.Refresh);
+        Assert.NotNull(rowA.RevokedAt);
+        Assert.NotNull(rowB.RevokedAt);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await setup.RefreshAsync(b.Refresh)).StatusCode);
+        var otherRow = await setup.RowOfAsync(other.Refresh);
+        Assert.Null(otherRow.RevokedAt);
+        Assert.NotEqual(rowA.FamilyId, otherRow.FamilyId);
+        Assert.Equal(HttpStatusCode.OK, (await setup.RefreshAsync(other.Refresh)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReuseAnswersLikeEveryOtherFailure()
+    {
+        await using var setup = await CreateAsync();
+        var a = await setup.RegisterAndLoginAsync();
+        await setup.RefreshAsync(a.Refresh);
+
+        var reuse = await setup.RefreshAsync(a.Refresh);
+        var unknown = await setup.RefreshAsync("never-issued");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, reuse.StatusCode);
+        Assert.Equal(await ShapeAsync(unknown), await ShapeAsync(reuse));
+    }
+
+    [Fact]
+    public async Task AnExpiredUnusedTokenRevokesNothing()
+    {
+        await using var setup = await CreateAsync();
+        var expired = await setup.RegisterAndLoginAsync();
+        var other = await ReadPairAsync(await setup.LoginAsync());
+        var past = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var expiredHash = RefreshTokenService.Hash(expired.Refresh);
+        await setup.InDbAsync(db => db.RefreshTokens.Where(r => r.TokenHash == expiredHash).ExecuteUpdateAsync(s => s.SetProperty(r => r.ExpiresAt, past)));
+        var before = await setup.RowsAsync();
+
+        var response = await setup.RefreshAsync(expired.Refresh);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var after = await setup.RowsAsync();
+        Assert.All(after, r => Assert.Null(r.RevokedAt));
+        Assert.Equal(before.Select(r => (r.Id, r.UsedAt)).OrderBy(x => x.Id), after.Select(r => (r.Id, r.UsedAt)).OrderBy(x => x.Id));
+        Assert.Equal(HttpStatusCode.OK, (await setup.RefreshAsync(other.Refresh)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ARevokedUnusedTokenChangesNothingElse()
+    {
+        await using var setup = await CreateAsync();
+        var revoked = await setup.RegisterAndLoginAsync();
+        var other = await ReadPairAsync(await setup.LoginAsync());
+        var when = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var hash = RefreshTokenService.Hash(revoked.Refresh);
+        await setup.InDbAsync(db => db.RefreshTokens.Where(r => r.TokenHash == hash).ExecuteUpdateAsync(s => s.SetProperty(r => r.RevokedAt, when)));
+        var before = await setup.RowsAsync();
+
+        var response = await setup.RefreshAsync(revoked.Refresh);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var after = await setup.RowsAsync();
+        Assert.Equal(before.Select(r => (r.Id, r.UsedAt, r.RevokedAt)).OrderBy(x => x.Id), after.Select(r => (r.Id, r.UsedAt, r.RevokedAt)).OrderBy(x => x.Id));
+        Assert.Equal(HttpStatusCode.OK, (await setup.RefreshAsync(other.Refresh)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LogoutRevokesTheFamilyAndLeavesOtherLoginsAlone()
+    {
+        await using var setup = await CreateAsync();
+        var first = await setup.RegisterAndLoginAsync();
+        var other = await ReadPairAsync(await setup.LoginAsync());
+
+        var logout = await setup.LogoutAsync(first.Refresh);
+
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(string.Empty, await logout.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await setup.RefreshAsync(first.Refresh)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await setup.RefreshAsync(other.Refresh)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await setup.LogoutAsync(first.Refresh)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LogoutWithAnUnknownTokenIs204()
+    {
+        await using var setup = await CreateAsync();
+
+        var response = await setup.LogoutAsync("never-issued");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task LogoutWithAUsedTokenRevokesTheFamily()
+    {
+        await using var setup = await CreateAsync();
+        var a = await setup.RegisterAndLoginAsync();
+        var b = await ReadPairAsync(await setup.RefreshAsync(a.Refresh));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await setup.LogoutAsync(a.Refresh)).StatusCode);
+
+        Assert.All(await setup.RowsAsync(), r => Assert.NotNull(r.RevokedAt));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await setup.RefreshAsync(b.Refresh)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"refreshToken":""}""")]
+    [InlineData("""{"refreshToken":"  "}""")]
+    [InlineData("")]
+    public async Task LogoutWithAMissingTokenIsABadRequest(string body)
+    {
+        await using var setup = await CreateAsync();
+
+        var response = await setup.Client.PostAsync("/api/v1/auth/logout", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("bad-request", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task TheAccessTokenWorksAfterLogoutUntilItExpires()
+    {
+        await using var setup = await CreateAsync();
+        var pair = await setup.RegisterAndLoginAsync();
+
+        await setup.LogoutAsync(pair.Refresh);
+
+        Assert.Equal(HttpStatusCode.OK, (await setup.MeAsync(pair.Access)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LogoutSharesTheRefreshLimit()
+    {
+        await using var setup = await CreateAsync(rateLimiting: true);
+        for (var i = 0; i < RateLimitRules.RefreshPermits; i++)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await setup.LogoutAsync("unknown-" + i)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await setup.LogoutAsync("unknown-last")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReuseWritesOneWarningWithTheTwoIdsAndNoSecret()
+    {
+        await using var setup = await CreateAsync();
+        var a = await setup.RegisterAndLoginAsync();
+        var b = await ReadPairAsync(await setup.RefreshAsync(a.Refresh));
+        await setup.RefreshAsync(a.Refresh);
+        var row = await setup.RowOfAsync(a.Refresh);
+
+        var warnings = setup.Logs.Split('\n').Where(l => l.StartsWith("Warning", StringComparison.Ordinal) && l.Contains("used refresh token")).ToList();
+
+        var warning = Assert.Single(warnings);
+        Assert.Contains(row.FamilyId.ToString(), warning);
+        Assert.Contains(row.UserId.ToString(), warning);
+        foreach (var token in new[] { a.Refresh, b.Refresh })
+        {
+            Assert.DoesNotContain(token, setup.Logs);
+            Assert.DoesNotContain(RefreshTokenService.Hash(token), setup.Logs);
+        }
+    }
+
+    [Fact]
+    public async Task CleanupDeletesOnlyRowsExpiredMoreThanADayAgo()
+    {
+        var host = await IdentityTestHost.CreateAsync(postgres);
+        await using var _ = host;
+        var now = new DateTimeOffset(2027, 1, 10, 12, 0, 0, TimeSpan.Zero);
+        using var scope = host.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var userId = Guid.NewGuid();
+        db.Users.Add(new ApplicationUser { Id = userId, UserName = "u@example.com", NormalizedUserName = "U@EXAMPLE.COM" });
+        string[] names = ["old", "borderline", "recent", "live"];
+        DateTimeOffset[] expiries =
+        [
+            now - RefreshTokenRules.KeepExpiredFor - TimeSpan.FromMinutes(1),
+            now - RefreshTokenRules.KeepExpiredFor + TimeSpan.FromMinutes(1),
+            now - TimeSpan.FromHours(1),
+            now + TimeSpan.FromDays(3),
+        ];
+        for (var i = 0; i < names.Length; i++)
+        {
+            db.RefreshTokens.Add(new RefreshTokenRow
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                FamilyId = Guid.NewGuid(),
+                TokenHash = names[i].PadRight(64, '0'),
+                CreatedAt = now - TimeSpan.FromDays(8),
+                ExpiresAt = expiries[i],
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        var deleted = await scope.ServiceProvider.GetRequiredService<RefreshTokenCleaner>().DeleteExpiredAsync(now, CancellationToken.None);
+
+        Assert.Equal(1, deleted);
+        var left = await db.RefreshTokens.AsNoTracking().Select(r => r.TokenHash.Substring(0, 4)).ToListAsync();
+        Assert.Equal(["bord", "live", "rece"], left.OrderBy(x => x));
+    }
+
+    [Fact]
+    public void TheCleanupRulesAreHourlyAndOneDay()
+    {
+        Assert.Equal(TimeSpan.FromHours(1), RefreshTokenRules.CleanupInterval);
+        Assert.Equal(TimeSpan.FromDays(1), RefreshTokenRules.KeepExpiredFor);
     }
 
     [Fact]

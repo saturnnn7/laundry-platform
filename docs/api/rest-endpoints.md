@@ -184,6 +184,11 @@ refreshes at least once a week stays signed in.
 
 A refresh token is a secret: keep it out of logs and URLs, and use it once. Only its hash is stored on the server.
 
+Reuse rule: if a token that was already used is shown again, the server ends the whole login. Every refresh token that
+came from that login is revoked, including the newest one, and the answer is the same 401 `invalid-refresh-token`. The client
+must log in again. There is no grace period, so a client must not retry a refresh call with the old token after a timeout:
+if the first call reached the server, the retry logs the user out. Other logins of the same account are not touched.
+
 Errors:
 
 | Status | `type` | When |
@@ -203,6 +208,17 @@ Content-Type: application/json
 200 OK
 { "accessToken": "<token>", "expiresAt": "2027-01-01T11:00:00Z", "tokenType": "Bearer", "refreshToken": "<new-refresh-token>", "refreshTokenExpiresAt": "2027-01-08T10:00:00Z" }
 ```
+
+### POST /api/v1/auth/logout
+
+Anonymous (no access token is needed). Request body (JSON): `refreshToken`, text. It revokes the whole login that the token
+belongs to: every refresh token of that login, whatever its state. Other logins of the same account are not touched.
+
+Success: 204 with no body. It answers 204 for a known token, an unknown one, one already revoked and one already used, so it does
+not show whether the token existed. An empty or missing `refreshToken` is 400 `bad-request`. It shares the limit of refresh
+(30 calls a minute per address): 429 `too-many-requests`.
+
+Logout does not touch the access token. It keeps working until its own expiry (at most 60 minutes).
 
 ### GET /api/v1/me
 
@@ -263,7 +279,7 @@ No current route uses it. The Laundries routes (create a laundry, join with an i
 |---|---|---|
 | `password-too-short` | 400 | register |
 | `password-too-long` | 400 | register |
-| `bad-request` | 400 | register, login, refresh |
+| `bad-request` | 400 | register, login, refresh, logout |
 | `invalid-credentials` | 401 | login |
 | `invalid-refresh-token` | 401 | refresh |
 | `unauthorized` | 401 | `/me` and every other protected route |
@@ -272,7 +288,7 @@ No current route uses it. The Laundries routes (create a laundry, join with an i
 | `invalid-confirmation-token` | 400 | confirm-email |
 | `email-not-confirmed` | 403 | routes that need a confirmed email (none yet) |
 | `email-invalid` | 400 | register, resend-confirmation |
-| `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation, refresh |
+| `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation, refresh, logout |
 | `internal-error` | 500 | any route, for a bug; the body has no details |
 
 ## Errors
