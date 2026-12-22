@@ -19,6 +19,11 @@ public static class RateLimitRules
     public const int ResendConfirmationPermits = 3;
     public const int ResendConfirmationWindowSeconds = 600;
 
+    // Per account, not per address: the key is "account:<user id>".
+    public const string ResendConfirmationAccount = "resend-confirmation-account";
+    public const int ResendConfirmationAccountPermits = 1;
+    public const int ResendConfirmationAccountWindowSeconds = 60;
+
     public const string Refresh = "refresh";
     public const int RefreshPermits = 30;
     public const int RefreshWindowSeconds = 60;

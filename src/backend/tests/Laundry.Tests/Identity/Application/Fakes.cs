@@ -30,6 +30,20 @@ public sealed class FakeAccountService : IAccountService
         return Task.FromResult(VerifyResult);
     }
 
+    public List<AccountInfo> ConfirmationEmailCalls { get; } = [];
+
+    public Task<Result> ConfirmEmailAsync(string? userId, string? token, CancellationToken cancellationToken) =>
+        Task.FromResult(Result.Success());
+
+    public Task<AccountInfo?> FindUnconfirmedAsync(Email email, CancellationToken cancellationToken) =>
+        Task.FromResult<AccountInfo?>(null);
+
+    public Task SendConfirmationEmailAsync(AccountInfo account, CancellationToken cancellationToken)
+    {
+        ConfirmationEmailCalls.Add(account);
+        return Task.CompletedTask;
+    }
+
     public Task<Result<AccountInfo>> GetByIdAsync(AccountId id, CancellationToken cancellationToken)
     {
         GetByIdCalls.Add(id);

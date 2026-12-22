@@ -18,6 +18,9 @@ public sealed class FakeEmailSender : IEmailSender
         }
     }
 
+    // When set, SendAsync throws it and keeps nothing.
+    public Exception? FailWith { get; set; }
+
     public void Clear()
     {
         lock (sent)
@@ -28,6 +31,11 @@ public sealed class FakeEmailSender : IEmailSender
 
     public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
+        if (FailWith is { } failure)
+        {
+            throw failure;
+        }
+
         lock (sent)
         {
             sent.Add(message);
