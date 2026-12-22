@@ -1,4 +1,5 @@
 using Laundry.Identity.Infrastructure.Persistence;
+using Laundry.Identity.Infrastructure.Tokens;
 using Laundry.Resources.Infrastructure.Persistence;
 using Laundry.Telemetry.Application.Ingestion;
 using Laundry.Telemetry.Infrastructure.Ingestion;
@@ -60,6 +61,7 @@ public class HostWiringTests
         Assert.Equal(
             [
                 typeof(IdentityMigrationService),
+                typeof(RefreshTokenCleanupService),
                 typeof(ResourcesMigrationService),
                 typeof(TelemetryMigrationService),
                 typeof(ReadingCleanupService),

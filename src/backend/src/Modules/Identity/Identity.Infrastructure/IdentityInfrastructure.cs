@@ -62,6 +62,8 @@ public static class IdentityInfrastructure
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
 
         services.AddHostedService<IdentityMigrationService>();
+        services.AddScoped<RefreshTokenCleaner>();
+        services.AddHostedService<RefreshTokenCleanupService>();
         return services;
     }
 }

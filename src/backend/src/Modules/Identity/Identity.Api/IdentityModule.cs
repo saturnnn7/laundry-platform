@@ -26,6 +26,7 @@ public static class IdentityModule
         services.AddScoped<RegisterHandler>();
         services.AddScoped<LoginHandler>();
         services.AddScoped<RefreshHandler>();
+        services.AddScoped<LogoutHandler>();
         services.AddScoped<GetMeHandler>();
         services.AddScoped<ConfirmEmailHandler>();
         services.AddScoped<ResendConfirmationHandler>();
