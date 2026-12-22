@@ -23,3 +23,20 @@ variable "ssh_public_key" {
     error_message = "ssh_public_key must start with \"ssh-ed25519 \" or \"ssh-rsa \"."
   }
 }
+
+variable "instance_type" {
+  description = "EC2 instance type of the VM."
+  type        = string
+  default     = "t3.small"
+}
+
+variable "root_volume_gb" {
+  description = "Size of the root volume in GB."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.root_volume_gb >= 8 && var.root_volume_gb <= 40
+    error_message = "root_volume_gb must be between 8 and 40."
+  }
+}
