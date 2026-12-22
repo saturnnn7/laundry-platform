@@ -180,7 +180,7 @@ Success: 200 with `application/json`.
 |---|---|
 | `id` | text, a GUID, the same as `sub` |
 | `email` | text |
-| `emailConfirmed` | boolean |
+| `emailConfirmed` | boolean, `false` until the link in the confirmation email is opened. It is read from the database on every call, so it changes without a new login |
 
 Errors:
 
@@ -215,6 +215,14 @@ Content-Type: application/problem+json
 { "type": "unauthorized", "title": "Unauthorized", "status": 401, "detail": "Authentication is required.", "traceId": "<trace-id>" }
 ```
 
+### Routes that need a confirmed email
+
+A route that needs a confirmed email answers 403 `email-not-confirmed` (ProblemDetails, same shape as the other errors)
+when the account is not confirmed. A caller without a valid token still gets 401 `unauthorized`. The check reads the account
+on every request, so the same token works as soon as the email is confirmed. The token only holds the account id.
+
+No current route uses it. The Laundries routes (create a laundry, join with an invite) and the booking routes will.
+
 ### Identity error slugs
 
 | `type` | Status | Route |
@@ -227,6 +235,7 @@ Content-Type: application/problem+json
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
 | `invalid-confirmation-token` | 400 | confirm-email |
+| `email-not-confirmed` | 403 | routes that need a confirmed email (none yet) |
 | `email-invalid` | 400 | register, resend-confirmation |
 | `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation |
 | `internal-error` | 500 | any route, for a bug; the body has no details |
