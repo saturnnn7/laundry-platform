@@ -1,8 +1,10 @@
 using Laundry.BuildingBlocks.Api;
+using Laundry.BuildingBlocks.Api.RateLimiting;
 using Laundry.Host;
 using Laundry.Host.Database;
 using Laundry.Host.Health;
 using Laundry.Host.OpenApi;
+using Laundry.Host.Proxy;
 using Laundry.Host.Routing;
 using Laundry.Resources.Api;
 using Microsoft.AspNetCore.Authorization;
@@ -10,6 +12,8 @@ using Microsoft.AspNetCore.Authorization;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddApiProblemDetails();
+builder.Services.AddTrustedForwardedHeaders();
+builder.Services.AddRateLimiting(builder.Configuration);
 builder.Services.AddEndpoints(typeof(Program).Assembly);
 builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddModules(builder.Configuration);
@@ -25,7 +29,9 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
+app.UseTrustedForwardedHeaders();
 app.UseApiProblemDetails();
+app.UseRateLimiting();
 app.UseApiDocs();
 app.UseAuthentication();
 app.UseNotFoundForUnmatchedRoutes();

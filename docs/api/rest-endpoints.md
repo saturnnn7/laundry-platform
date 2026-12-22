@@ -64,6 +64,7 @@ Errors:
 | 400 | `password-too-long` | The password is longer than 128 characters |
 | 400 | `bad-request` | The body is missing or is not valid JSON |
 | 409 | `email-taken` | An account with this email exists (letter case does not matter) |
+| 429 | `too-many-requests` | More than 10 calls from one client address in one minute. The header `Retry-After` gives the whole seconds until the window ends |
 
 Example request:
 
@@ -112,6 +113,7 @@ Errors:
 |---|---|---|
 | 401 | `invalid-credentials` | Wrong password, unknown email, malformed email, or a missing or empty password. All give the same answer, so it does not show whether an email exists |
 | 400 | `bad-request` | The body is missing or is not valid JSON |
+| 429 | `too-many-requests` | More than 10 calls from one client address in one minute. The header `Retry-After` gives the whole seconds until the window ends |
 
 Example request:
 
@@ -197,6 +199,7 @@ Content-Type: application/problem+json
 | `unauthorized` | 401 | `/me` and every other protected route |
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
+| `too-many-requests` | 429 | register, login |
 | `internal-error` | 500 | any route, for a bug; the body has no details |
 
 ## Errors

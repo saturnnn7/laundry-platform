@@ -1,4 +1,5 @@
 using Laundry.BuildingBlocks.Api;
+using Laundry.BuildingBlocks.Api.RateLimiting;
 using Laundry.Identity.Api.Http;
 using Laundry.Identity.Application;
 using Microsoft.AspNetCore.Builder;
@@ -12,10 +13,12 @@ internal sealed class RegisterEndpoint : IEndpoint
     public void Map(IEndpointRouteBuilder routes) =>
         routes.MapPost("/auth/register", HandleAsync)
             .AllowAnonymous()
+            .RequireRateLimit(RateLimitRules.Register)
             .WithName("Register")
             .WithTags("Auth")
             .Produces<RegisterResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
     private static async Task<IResult> HandleAsync(
