@@ -1,0 +1,10 @@
+# Caddy gets and renews the certificate by itself (HTTP-01 on port 80),
+# so ports 80 and 443 must be reachable from the internet.
+# LAUNDRY_DOMAIN is the DuckDNS name, set in the .env file.
+{$LAUNDRY_DOMAIN} {
+	encode zstd gzip
+
+	# The compose service for the backend is added in the next Part.
+	# It may set BACKEND_UPSTREAM; the default is the service name and port.
+	reverse_proxy {$BACKEND_UPSTREAM:backend:8080}
+}
