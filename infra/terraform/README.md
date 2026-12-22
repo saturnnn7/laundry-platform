@@ -179,3 +179,24 @@ Test-NetConnection <name>.duckdns.org -Port <port>
 
 Do it for each port. Expected: 80, 443 and 8883 succeed. 1883 and 5432 fail after a timeout. A
 closed AWS port gives no answer, so the failure is a timeout, not an immediate refusal.
+
+## 12. State backup
+
+The Terraform state is local and git-ignored, and it is the only record of what exists in AWS.
+Keep two copies outside the repo:
+
+- `%USERPROFILE%\Documents\laundry-tfstate\budget`
+- `%USERPROFILE%\Documents\laundry-tfstate\vm`
+
+Check that both exist and that `terraform.tfstate` in each is recent:
+
+```powershell
+Get-ChildItem "$env:USERPROFILE\Documents\laundry-tfstate" -Recurse -Filter terraform.tfstate | Select-Object FullName, LastWriteTime
+```
+
+Refresh the copy after every apply:
+
+```powershell
+Copy-Item infra\terraform\budget\terraform.tfstate "$env:USERPROFILE\Documents\laundry-tfstate\budget\" -Force
+Copy-Item infra\terraform\vm\terraform.tfstate "$env:USERPROFILE\Documents\laundry-tfstate\vm\" -Force
+```

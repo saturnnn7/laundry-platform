@@ -173,7 +173,7 @@ docker compose -f infra/compose/compose.yaml logs mosquitto
 `caddy/Caddyfile` is the HTTPS front of the backend on the cloud VM. It is not used locally.
 It reads two variables: `LAUNDRY_DOMAIN` (the DuckDNS name, set in `.env`) and `BACKEND_UPSTREAM`
 (optional, default `backend:8080`). Caddy gets and renews the certificate itself, so ports 80 and
-443 must be reachable. The compose service for Caddy and the backend is added in a later Part.
+443 must be reachable. On the VM it runs as the `caddy` service of `compose.cloud.yaml`, see "Cloud deploy" below.
 
 ## Testing
 
@@ -226,3 +226,353 @@ docker compose -f infra/compose/compose.yaml up -d --wait
   needs sudo. The other keys are owned by root with mode 600 and need sudo too.
 - Certificates copied to another machine need `chown 1883:1883 mosquitto.key` there (as root).
 - The test runs only through the PowerShell wrapper.
+
+## Cloud deploy
+
+The VM runs `compose.cloud.yaml` from `/opt/laundry`: `postgres`, `mosquitto`, `backend` and
+`caddy`. Only ports 80, 443 and 8883 are published. The image is built on your laptop and copied
+to the VM, because there is no registry.
+
+All commands run in PowerShell from the repo root, unless a step says "on the VM". Set these
+variables once in the window you use. Every later command relies on them.
+
+```powershell
+# Elastic IP of the VM, read from the Terraform state
+$ip = terraform -chdir=infra/terraform/vm output -raw public_ip
+# Private key made for the VM
+$key = "$env:USERPROFILE\.ssh\laundry-aws"
+# Login on the VM
+$remote = "ubuntu@$ip"
+# Public DuckDNS name of the VM
+$domain = "laundry-platform.duckdns.org"
+# Image tag = short id of the current commit
+$tag = git rev-parse --short HEAD
+```
+
+**Warning:** `docker volume prune` and `docker system prune` delete the database volume. Never run
+them on the VM.
+
+### 1. Prerequisites
+
+- The VM from `infra/terraform/vm` is applied (see `infra/terraform/README.md`), and the first boot
+  has finished (Docker and the compose plugin are installed).
+- The DuckDNS name resolves to the Elastic IP. This must print the same address as `$ip`:
+
+  ```powershell
+  nslookup $domain
+  ```
+
+- Docker runs on the laptop, and `ssh` and `scp` work in PowerShell.
+- `aws login` is not needed for this part: nothing here calls AWS.
+- Your home IP is the one in `admin_cidr`. If not, see "When the home IP changes".
+
+### 2. One-time VM prep
+
+Create the folders, and add a 2 GiB swap file. The bootstrap script of the VM is not run again by
+Terraform, so this is done by hand. Do it once: a second run adds a second `fstab` line.
+
+```powershell
+# Folder for the stack and for the certificate files
+ssh -i $key $remote "sudo mkdir -p /opt/laundry/certs && sudo chown -R ubuntu:ubuntu /opt/laundry"
+# Create, protect, format and enable the swap file, and keep it after a reboot
+ssh -i $key $remote "sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab"
+# The Swap line must show 2.0Gi
+ssh -i $key $remote "free -h"
+```
+
+### 3. Certificates
+
+The broker certificate must contain the DuckDNS name. `gen-certs` never overwrites, so if the
+name list changed, delete the broker certificate first. The CA and the device certificates stay.
+
+```powershell
+# Only if the broker certificate was made without this name
+Remove-Item certs\mosquitto.crt, certs\mosquitto.key
+# Create what is missing; pass the same -ExtraDns on every run
+.\tools\gen-certs.ps1 -ExtraDns $domain
+# Copy only the five files the VM needs
+scp -i $key certs/ca.crt certs/mosquitto.crt certs/mosquitto.key certs/backend.crt certs/backend.key "${remote}:/opt/laundry/certs/"
+# Give each key to the user of its container and close it to everybody else
+ssh -i $key $remote "cd /opt/laundry/certs && sudo chown 1883:1883 mosquitto.key && sudo chown 1654:1654 backend.key && sudo chmod 600 mosquitto.key backend.key"
+# Check the owners and modes
+ssh -i $key $remote "ls -ln /opt/laundry/certs"
+```
+
+Why these numbers: the container runs as a fixed non-root user, and a key mounted from the host
+keeps the host owner. The Mosquitto image runs the broker as uid 1883. The ASP.NET image runs the
+backend as the user `app`, uid 1654. With mode 600, a key is readable only by that uid.
+
+`ca.key` and the device keys (`sim-*.key`) never leave the laptop. The broker must not be able to
+sign certificates, and the devices keep their own keys.
+
+### 4. The .env file on the VM
+
+`/opt/laundry/.env` holds the secrets. It is created by hand, only on the VM, with mode 600. It is
+never committed, and never pasted into a message, a ticket or a log. The template is
+`infra/compose/cloud.env.example`, with five variables. The two secrets are generated on the VM
+and never shown.
+
+Do this once. A second run replaces the database password, and the existing database no longer
+accepts it.
+
+```powershell
+# umask 077 makes the file mode 600; the secrets are made on the VM, not typed here
+ssh -i $key $remote "cd /opt/laundry && umask 077 && { echo LAUNDRY_DOMAIN=$domain; echo BACKEND_TAG=none; echo POSTGRES_PASSWORD=`$(openssl rand -hex 24); echo JWT_SIGNING_KEY=`$(openssl rand -base64 32); echo MQTT_BIND_ADDRESS=0.0.0.0; } > .env"
+# Show the names of the variables only, not the values
+ssh -i $key $remote "ls -l /opt/laundry/.env && cut -d= -f1 /opt/laundry/.env"
+```
+
+`BACKEND_TAG=none` is a placeholder; step 8 sets the real tag.
+
+### 5. Build the image
+
+```powershell
+# The one build command, from the header of src/backend/Dockerfile
+docker build --platform linux/amd64 --build-context laundry-contracts=docs/api/contracts -t laundry-backend:$tag src/backend
+```
+
+The build context is `src/backend`, but the JSON schemas live in `docs/api/contracts`, outside it.
+The named context `laundry-contracts` hands that folder to the Dockerfile (`COPY --from=laundry-contracts`).
+Without it the build fails; it does not pull an image. `--platform linux/amd64` matches the VM.
+
+### 6. Ship the image
+
+```powershell
+# Save the image to a file
+$tar = "laundry-backend-$tag.tar"
+docker save -o "$env:TEMP\$tar" laundry-backend:$tag
+# Copy the file to the VM
+Push-Location $env:TEMP
+scp -i $key $tar "${remote}:/tmp/"
+Pop-Location
+# Load it into Docker on the VM, then delete the file there and here
+ssh -i $key $remote "docker load -i /tmp/$tar && rm /tmp/$tar"
+Remove-Item "$env:TEMP\$tar"
+```
+
+Do not pipe `docker save` into `ssh`: PowerShell pipes corrupt binary data, so the image arrives
+broken. Always go through a file.
+
+### 7. Copy the stack files
+
+```powershell
+# The compose file gets the name compose.yaml, so plain docker compose commands find it
+scp -i $key infra/compose/compose.cloud.yaml "${remote}:/opt/laundry/compose.yaml"
+# Broker settings and access rules, the Caddyfile, and the SQL scripts
+scp -i $key -r infra/compose/mosquitto infra/compose/caddy infra/compose/sql "${remote}:/opt/laundry/"
+```
+
+Do this again after any change in these files.
+
+### 8. Start the stack
+
+```powershell
+# Write the tag into .env (the double quotes let PowerShell put in $tag)
+ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$tag/' /opt/laundry/.env"
+# Check the value (the tag is not secret)
+ssh -i $key $remote "grep ^BACKEND_TAG= /opt/laundry/.env"
+# Create and start the four services
+ssh -i $key $remote "cd /opt/laundry && docker compose up -d"
+# All four must be Up; postgres must be healthy
+ssh -i $key $remote "cd /opt/laundry && docker compose ps"
+```
+
+The first start takes about a minute: Caddy asks for its certificate over port 80.
+
+### 9. Checks
+
+```powershell
+# The process is alive
+curl.exe -sS "https://$domain/health"
+# The process can reach what it needs (database and broker)
+curl.exe -sS "https://$domain/health/ready"
+# The log must show the migrations and the broker connection
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color backend | grep -i -E 'migration|Connected to the broker and subscribed to 3 topics'"
+```
+
+Both URLs answer 200. The last command must print the line "Connected to the broker and subscribed
+to 3 topics" and the migration lines. Swagger is at `https://$domain/swagger`; its requests must
+use https.
+
+### 10. Demo machines
+
+The backend accepts telemetry only from machines it knows, and there are no routes to create them
+yet. This script inserts `sim-0001` to `sim-0004`. It is temporary: P-BE-08 adds the machine routes
+and replaces it. See `sql/README.md` for what it does.
+
+```powershell
+# Run the script in one transaction inside the postgres container; running it again changes nothing
+ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U laundry -d laundry -v ON_ERROR_STOP=1 < sql/demo-machines.sql"
+# Expected: 4 rows, sim-0001 to sim-0004, kind Washer
+ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U laundry -d laundry -c 'SELECT \`"DeviceId\`", \`"Kind\`" FROM resources.machines ORDER BY \`"DeviceId\`"'"
+```
+
+### 11. Demo
+
+Register and log in. `Read-Host` asks for the values, so no password is typed in a command line or
+saved in the history. Use a password that is long enough for the backend rules.
+
+```powershell
+# Ask for the email and the password
+$email = Read-Host "Email"
+$pw = Read-Host "Password" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+# Register
+$body = @{ email = $email; password = $pw } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "https://$domain/api/v1/auth/register" -ContentType "application/json" -Body $body
+# Log in and keep the access token in a variable
+$token = (Invoke-RestMethod -Method Post -Uri "https://$domain/api/v1/auth/login" -ContentType "application/json" -Body $body).accessToken
+$auth = @{ Authorization = "Bearer $token" }
+# The location id of the demo machines (from sql/README.md)
+$loc = "0f1e2d3c-4b5a-4968-8777-665544332211"
+```
+
+Start the simulator in a second PowerShell window from the repo root. A fresh `--seed` gives a
+new run. The simulator needs `uv` (see `src/simulator/README.md`) and the device certificates from
+step 3 in `certs\`. The host must be the DuckDNS name, which is in the broker certificate.
+
+```powershell
+$domain = "laundry-platform.duckdns.org"
+$loc = "0f1e2d3c-4b5a-4968-8777-665544332211"
+$seed = Get-Random -Maximum 100000
+Set-Location src/simulator
+uv run laundry-sim run wash-cycle --devices 4 --seed $seed --host $domain --location-id $loc --cert-dir ../../certs
+```
+
+In the first window, read the machines every 5 seconds. Stop the loop with Ctrl+C.
+
+```powershell
+while ($true) { Invoke-RestMethod -Uri "https://$domain/api/v1/locations/$loc/machines" -Headers $auth | ConvertTo-Json -Depth 5; Start-Sleep -Seconds 5 }
+```
+
+The four machines show the state the simulator reports. Now stop the simulator with Ctrl+C in the
+second window. After about 40 seconds without messages the machines go offline.
+
+If the machines route answers 403 or 404, check the response body: the account may need its email
+confirmed, or the route may need another role. Report it; do not change the stack on the VM.
+
+## Update
+
+Data stays: the volumes are not touched, only the backend container is replaced.
+
+```powershell
+# New tag from the new commit, then build and ship as in steps 5 and 6
+$tag = git rev-parse --short HEAD
+docker build --platform linux/amd64 --build-context laundry-contracts=docs/api/contracts -t laundry-backend:$tag src/backend
+$tar = "laundry-backend-$tag.tar"
+docker save -o "$env:TEMP\$tar" laundry-backend:$tag
+Push-Location $env:TEMP
+scp -i $key $tar "${remote}:/tmp/"
+Pop-Location
+ssh -i $key $remote "docker load -i /tmp/$tar && rm /tmp/$tar"
+Remove-Item "$env:TEMP\$tar"
+# Point .env at the new tag and recreate the services that changed
+ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$tag/' /opt/laundry/.env"
+ssh -i $key $remote "cd /opt/laundry && docker compose up -d && docker compose ps"
+```
+
+Then repeat the checks of step 9. If a compose, Caddy or broker file changed, copy it first (step 7).
+
+## Rollback
+
+Old images stay on the VM until someone removes them by hand, so the previous version is still
+there.
+
+```powershell
+# List the tags on the VM
+ssh -i $key $remote "docker images laundry-backend"
+# Pick one from the TAG column
+$old = Read-Host "Tag to go back to"
+ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$old/' /opt/laundry/.env"
+ssh -i $key $remote "cd /opt/laundry && docker compose up -d && docker compose ps"
+```
+
+The database is not rolled back. If the newer version changed the schema, the older one may not
+start. Remove old images only on purpose, with `docker rmi laundry-backend:TAG` for one tag.
+
+## Logs
+
+```powershell
+# The last 100 lines of one service from the last 5 minutes (postgres, mosquitto, backend, caddy)
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --tail 100 --since 5m backend"
+# Search a log
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color --since 1h backend | grep -i -E 'error|fail|warn'"
+# Who connects to the broker
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color --since 10m mosquitto | grep -i -E 'connected|refused|error'"
+# Caddy: certificate and request problems
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --tail 50 caddy"
+```
+
+Logs rotate at 10 MB, 3 files per service.
+
+## Firewall check
+
+On the VM, list what listens. Expect 80, 443, 8883, 22 and the local DNS resolver only. There must
+be no 1883 and no 5432.
+
+```powershell
+ssh -i $key $remote "sudo ss -ltnp"
+```
+
+From outside, from the laptop:
+
+```powershell
+foreach ($port in 80, 443, 8883, 1883, 5432) { $r = Test-NetConnection $domain -Port $port -WarningAction SilentlyContinue; "$port $($r.TcpTestSucceeded)" }
+```
+
+Expected: 80, 443 and 8883 print True. 1883 and 5432 print False after a timeout, because AWS
+drops the packets and gives no answer.
+
+## Restart check
+
+`down` removes the containers and keeps the volumes, so the data stays.
+
+```powershell
+# Stop and start again
+ssh -i $key $remote "cd /opt/laundry && docker compose down && docker compose up -d && docker compose ps"
+# Reboot the VM; every service has restart: unless-stopped
+ssh -i $key $remote "sudo reboot"
+# After about a minute: all four services are Up again, without any command from you
+ssh -i $key $remote "cd /opt/laundry && docker compose ps"
+curl.exe -sS "https://$domain/health/ready"
+```
+
+After the restart, the demo accounts and machines must still be there: log in again as in step 11.
+Never add `-v` to `down`: it deletes the database.
+
+## When the home IP changes
+
+SSH is open from one address only (`admin_cidr`, a /32). When your IP changes, SSH times out. Set
+the new address in `infra/terraform/vm/terraform.tfvars` (`admin_cidr = "x.x.x.x/32"`), then plan
+first and read the plan: only the security group rule for port 22 may change.
+
+```powershell
+terraform -chdir=infra/terraform/vm plan
+terraform -chdir=infra/terraform/vm apply
+```
+
+Run `aws login` first if the session has expired. Ports 80, 443 and 8883 are open to everyone and
+do not depend on this.
+
+## Cost and stop
+
+About 0.70 USD per day while the VM runs. These are list prices and are confirmed later in the
+cost document. To pause, stop the VM in the AWS console: the compute cost stops, but the root
+volume and the Elastic IP still cost a little. To remove everything the VM folder created:
+
+```powershell
+terraform -chdir=infra/terraform/vm destroy
+```
+
+The budget alarm is a separate folder and stays, on purpose. Destroying the VM deletes the
+database volume with it.
+
+## Known log noise
+
+None of these is an error to fix.
+
+- Data Protection info lines: the keys are stored in the `dataprotection` volume and are not
+  encrypted at rest.
+- One `libgssapi_krb5` line from the database driver at the first connection.
+- A failed command on `__EFMigrationsHistory` during the first migration: the table does not exist
+  yet, and the migration creates it.
+- Requests from internet scanners to unknown paths, answered with 404.
