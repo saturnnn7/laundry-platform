@@ -1,3 +1,8 @@
+using Laundry.Identity.Application;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
 namespace Laundry.Tests.Api;
 
 // Settings every test Host needs: a signing key, and no broker connection, so tests need no
@@ -10,6 +15,16 @@ public static class TestHostSettings
         DisableMqtt(builder);
         // Tests that exercise the limiter switch it on again.
         builder.UseSetting("RateLimiting:Enabled", "false");
+
+        // No test host opens an SMTP connection. Tests read the messages with
+        // factory.Services.GetRequiredService<FakeEmailSender>().
+        builder.ConfigureTestServices(services =>
+        {
+            var sender = new FakeEmailSender();
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton(sender);
+            services.AddSingleton<IEmailSender>(sender);
+        });
     }
 
     public static void DisableMqtt(IWebHostBuilder builder) => builder.UseSetting("Telemetry:Mqtt:Enabled", "false");

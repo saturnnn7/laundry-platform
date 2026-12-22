@@ -8,6 +8,7 @@ They need Docker with Docker Compose.
 
 - `postgres`: PostgreSQL 17, the database of the backend.
 - `mosquitto`: the Mosquitto MQTT broker that devices and the backend connect to over TLS.
+- `mailpit`: a local mail catcher for development (see "Local mail catcher").
 
 ## First start
 
@@ -51,6 +52,15 @@ They need Docker with Docker Compose.
 (`postgres-data`) and the broker state (`mosquitto-data`).
 
 PostgreSQL listens on 127.0.0.1 only, port 5432 by default (set `POSTGRES_PORT` in `.env` to change it).
+
+## Local mail catcher
+
+`mailpit` (Mailpit, MIT license) accepts every email the backend sends and shows it in a web page. Nothing is delivered to a real address. It is for development only.
+
+- SMTP: `127.0.0.1:1025` (no TLS, no login). The Development settings of the backend already point here.
+- Inbox: open http://127.0.0.1:8025 in a browser.
+
+Both ports are bound to 127.0.0.1, so only this computer can reach them. Messages are kept in memory only: they are lost when the container is removed or recreated.
 
 ## Certificates
 
