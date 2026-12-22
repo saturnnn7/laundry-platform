@@ -1,0 +1,102 @@
+# Compose file for the VM. Copy it to /opt/laundry next to ./mosquitto/,
+# ./caddy/Caddyfile and ./certs/, and put the real .env there (see cloud.env.example).
+#
+# Only ports 80, 443 and 8883 are published. PostgreSQL has no published port
+# on purpose: only the backend reaches it, over the compose network.
+# The plain MQTT port 1883 is never mapped; the broker has no plain listener.
+#
+# Key files on the VM (mode 600):
+#   certs/backend.key    owned by uid 1654 (the backend container user)
+#   certs/mosquitto.key  owned by uid 1883 (the mosquitto container user)
+name: laundry
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: laundry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /opt/laundry/.env}
+      POSTGRES_DB: laundry
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *default-logging
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.23
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "${MQTT_BIND_ADDRESS:-0.0.0.0}:8883:8883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      # Only these three files: the broker must not see ca.key or any client key.
+      - ${CERTS_DIR:-./certs}/ca.crt:/mosquitto/certs/ca.crt:ro
+      - ${CERTS_DIR:-./certs}/mosquitto.crt:/mosquitto/certs/mosquitto.crt:ro
+      - ${CERTS_DIR:-./certs}/mosquitto.key:/mosquitto/certs/mosquitto.key:ro
+      - mosquitto-data:/mosquitto/data
+    logging: *default-logging
+
+  backend:
+    image: laundry-backend:${BACKEND_TAG:?set BACKEND_TAG in /opt/laundry/.env}
+    platform: linux/amd64
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    environment:
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in /opt/laundry/.env}
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=laundry;Username=laundry;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in /opt/laundry/.env}
+      # On purpose for the first deploy (D-22): the backend creates the schemas itself.
+      Database__MigrateOnStartup: "true"
+      Telemetry__Mqtt__Host: mosquitto
+      Telemetry__Mqtt__Port: "8883"
+      Telemetry__Mqtt__CaCertificatePath: /certs/ca.crt
+      Telemetry__Mqtt__ClientCertificatePath: /certs/backend.crt
+      Telemetry__Mqtt__ClientKeyPath: /certs/backend.key
+    volumes:
+      - ${CERTS_DIR:-./certs}/ca.crt:/certs/ca.crt:ro
+      - ${CERTS_DIR:-./certs}/backend.crt:/certs/backend.crt:ro
+      - ${CERTS_DIR:-./certs}/backend.key:/certs/backend.key:ro
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2.11
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LAUNDRY_DOMAIN: ${LAUNDRY_DOMAIN:?set LAUNDRY_DOMAIN in /opt/laundry/.env}
+      # Optional. The Caddyfile default is backend:8080.
+      BACKEND_UPSTREAM: ${BACKEND_UPSTREAM:-backend:8080}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    logging: *default-logging
+
+volumes:
+  postgres-data:
+  mosquitto-data:
+  caddy_data:
+  caddy_config:
