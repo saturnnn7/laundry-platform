@@ -1,6 +1,7 @@
 using Laundry.Identity.Application;
 using Laundry.Identity.Domain;
 using Laundry.Identity.Infrastructure.Accounts;
+using Laundry.Identity.Infrastructure.Mail;
 using Laundry.Identity.Infrastructure.Persistence;
 using Laundry.Identity.Infrastructure.Tokens;
 using Microsoft.AspNetCore.Identity;
@@ -43,6 +44,9 @@ public static class IdentityInfrastructure
                 options.User.AllowedUserNameCharacters = string.Empty;
             })
             .AddEntityFrameworkStores<IdentityDbContext>();
+
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         services.AddSingleton<DummyPasswordHash>();
         services.AddScoped<IAccountService, AccountService>();
