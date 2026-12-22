@@ -8,8 +8,8 @@ public class LoginHandlerTests
     private readonly FakeAccountService _accounts = new();
     private readonly FakeTokenService _tokens = new();
 
-    private Task<Result<AccessToken>> RunAsync(string? email, string? password) =>
-        new LoginHandler(_accounts, _tokens).HandleAsync(new LoginCommand(email, password), CancellationToken.None);
+    private Task<Result<LoginTokens>> RunAsync(string? email, string? password) =>
+        new LoginHandler(_accounts, _tokens, new FakeRefreshTokenService()).HandleAsync(new LoginCommand(email, password), CancellationToken.None);
 
     [Theory]
     [InlineData("not-an-email", "a-long-enough-password")]
@@ -62,7 +62,7 @@ public class LoginHandlerTests
         var result = await RunAsync(" User@Example.com ", "a-long-enough-password");
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(_tokens.Token, result.Value);
+        Assert.Equal(_tokens.Token, result.Value.Access);
         Assert.Equal(account, Assert.Single(_tokens.IssuedFor));
         Assert.Equal("user@example.com", Assert.Single(_accounts.VerifyCalls).Email.Value);
     }

@@ -51,6 +51,15 @@ public sealed class FakeAccountService : IAccountService
     }
 }
 
+public sealed class FakeRefreshTokenService : IRefreshTokenService
+{
+    public Task<RefreshToken> IssueAsync(AccountId account, CancellationToken cancellationToken) =>
+        Task.FromResult(new RefreshToken("refresh-value", new DateTimeOffset(2030, 1, 8, 0, 0, 0, TimeSpan.Zero)));
+
+    public Task<Result<RefreshedSession>> RotateAsync(string token, CancellationToken cancellationToken) =>
+        Task.FromResult(Result.Failure<RefreshedSession>(IdentityErrors.InvalidRefreshToken));
+}
+
 public sealed class FakeTokenService : ITokenService
 {
     public AccessToken Token { get; set; } = new("token-value", new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
