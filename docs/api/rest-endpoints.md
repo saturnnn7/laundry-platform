@@ -17,17 +17,35 @@ The health bodies are plain text only. They never show hosts, database names or 
 
 ## Identity
 
-Accounts and login. The routes below are under `/api/v1`.
+Accounts, email confirmation and tokens. The routes below are under `/api/v1`.
 
 | Method | Path | Purpose | Auth |
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | Create an account | anonymous |
-| POST | `/api/v1/auth/login` | Get an access token | anonymous |
+| POST | `/api/v1/auth/login` | Get an access token and a refresh token | anonymous |
+| POST | `/api/v1/auth/refresh` | Trade a refresh token for a new pair | anonymous |
+| POST | `/api/v1/auth/logout` | End a login (revoke its refresh tokens) | anonymous |
 | GET | `/api/v1/auth/confirm-email` | Confirm the email with the link from the email | anonymous |
 | POST | `/api/v1/auth/resend-confirmation` | Ask for a new confirmation email | anonymous |
 | GET | `/api/v1/me` | Read the account of the token | token required |
 
 Every other route needs a token unless it is marked anonymous.
+
+### Rate limits
+
+The routes below are limited per client address (an IPv6 address counts as its /64 prefix). A call over the limit answers
+429 `too-many-requests` with the header `Retry-After`: the whole seconds until the window ends, at least 1. Health, the
+OpenAPI document and Swagger are never limited. The numbers are fixed in code.
+
+| Route | Calls | Window |
+|---|---|---|
+| register | 10 | 1 minute |
+| login | 10 | 1 minute |
+| confirm-email | 10 | 1 minute |
+| resend-confirmation | 3 | 10 minutes |
+| refresh and logout (one shared limit) | 30 | 1 minute |
+
+Resend-confirmation also has a cooldown per account: one email a minute. It never changes the answer (see below).
 
 ### Token
 
@@ -35,10 +53,12 @@ Every other route needs a token unless it is marked anonymous.
 - Send it in the header `Authorization: Bearer <token>`.
 - The account id is in the claim `sub`. The other claims are `iss` (`laundry-platform`), `aud` (`laundry-api`), `iat`, `nbf` and `exp`. There is no email and no role in the token.
 - A missing, malformed, expired or wrongly signed token all give the same answer: 401 `unauthorized` with the header `WWW-Authenticate: Bearer`. The answer does not say why the token failed.
+- The answers of login and refresh carry `Cache-Control: no-store`.
+- Logout and a reused refresh token do not end an access token: it works until it expires.
 
 ### POST /api/v1/auth/register
 
-Anonymous. Creates an account. The email is not confirmed.
+Anonymous. Creates an account. The email is not confirmed. A confirmation email is sent (see below); register does not issue a token and does not fail when the email cannot be sent.
 
 Request body (JSON):
 
@@ -110,18 +130,32 @@ Every failure gives the same answer: 400 `invalid-confirmation-token` (unknown o
 expired or missing token). There is no 404 for an unknown user.
 
 This is a GET that changes state, on purpose: the link is opened from an email in a browser, which can only send a GET.
-It needs the secret token and is limited per address (10 calls a minute).
+It needs the secret token and is limited per address (see Rate limits).
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invalid-confirmation-token` | Any problem with the user id or the token, with the same body every time |
+| 429 | `too-many-requests` | More than 10 calls from one client address in one minute (`Retry-After` is set) |
 
 ### POST /api/v1/auth/resend-confirmation
 
 Anonymous. Request body (JSON): `email`. It always answers 202 `{ "status": "accepted" }`, whether the email is unknown,
 already confirmed, waiting for its cooldown (one email per account per minute), or the sending failed. A new email goes out
 only for a known, unconfirmed account that is not on cooldown. A malformed email is 400 `email-invalid`, like register.
-It is limited per address: 3 calls in 10 minutes.
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `email-invalid` | The email is missing or malformed |
+| 400 | `bad-request` | The body is missing or is not valid JSON |
+| 429 | `too-many-requests` | More than 3 calls from one client address in 10 minutes (`Retry-After` is set) |
 
 ### POST /api/v1/auth/login
 
-Anonymous. Checks the email and password and returns an access token.
+Anonymous. Checks the email and password and returns an access token and a refresh token.
 
 Request body (JSON): `email` and `password`, both text. The password rules of register are not applied here.
 
@@ -277,17 +311,17 @@ No current route uses it. The Laundries routes (create a laundry, join with an i
 
 | `type` | Status | Route |
 |---|---|---|
+| `email-invalid` | 400 | register, resend-confirmation |
 | `password-too-short` | 400 | register |
 | `password-too-long` | 400 | register |
-| `bad-request` | 400 | register, login, refresh, logout |
+| `bad-request` | 400 | register, login, resend-confirmation, refresh, logout |
+| `invalid-confirmation-token` | 400 | confirm-email |
 | `invalid-credentials` | 401 | login |
 | `invalid-refresh-token` | 401 | refresh |
 | `unauthorized` | 401 | `/me` and every other protected route |
+| `email-not-confirmed` | 403 | routes that need a confirmed email (none yet) |
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
-| `invalid-confirmation-token` | 400 | confirm-email |
-| `email-not-confirmed` | 403 | routes that need a confirmed email (none yet) |
-| `email-invalid` | 400 | register, resend-confirmation |
 | `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation, refresh, logout |
 | `internal-error` | 500 | any route, for a bug; the body has no details |
 
@@ -305,6 +339,7 @@ Slugs set by the framework, by status:
 | 404 | `not-found` |
 | 405 | `method-not-allowed` |
 | 409 | `conflict` |
+| 429 | `too-many-requests` (set by the rate limiter, with `Retry-After`) |
 | 500 | `internal-error` |
 | other | `http-<code>` |
 
