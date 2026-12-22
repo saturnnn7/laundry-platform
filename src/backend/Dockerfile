@@ -27,6 +27,11 @@ COPY --from=build /app/publish .
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 
+# ASP.NET Data Protection writes its keys here. The directory must exist and belong
+# to the app user, so a named volume mounted on it copies that owner.
+RUN mkdir -p /home/app/.aspnet/DataProtection-Keys \
+    && chown -R $APP_UID:$APP_UID /home/app/.aspnet
+
 # The base image provides a non-root user; the app does not need root.
 USER $APP_UID
 

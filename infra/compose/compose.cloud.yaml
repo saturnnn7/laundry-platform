@@ -70,10 +70,18 @@ services:
       Telemetry__Mqtt__CaCertificatePath: /certs/ca.crt
       Telemetry__Mqtt__ClientCertificatePath: /certs/backend.crt
       Telemetry__Mqtt__ClientKeyPath: /certs/backend.key
+      # Caddy ends TLS and sends X-Forwarded-Proto. Without this, Swagger builds http
+      # URLs and the browser blocks them. Safe because port 8080 is not published
+      # and only Caddy reaches the backend.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
     volumes:
       - ${CERTS_DIR:-./certs}/ca.crt:/certs/ca.crt:ro
       - ${CERTS_DIR:-./certs}/backend.crt:/certs/backend.crt:ro
       - ${CERTS_DIR:-./certs}/backend.key:/certs/backend.key:ro
+      # The keys protect tokens made by ASP.NET Identity (email links later). A
+      # recreated container must not lose them. The volume takes the owner of the
+      # image directory, which the Dockerfile creates for the app user.
+      - dataprotection:/home/app/.aspnet/DataProtection-Keys
     logging: *default-logging
 
   caddy:
@@ -98,5 +106,6 @@ services:
 volumes:
   postgres-data:
   mosquitto-data:
+  dataprotection:
   caddy_data:
   caddy_config:
