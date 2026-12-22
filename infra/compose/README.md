@@ -168,6 +168,13 @@ The broker log:
 docker compose -f infra/compose/compose.yaml logs mosquitto
 ```
 
+## Caddy (cloud)
+
+`caddy/Caddyfile` is the HTTPS front of the backend on the cloud VM. It is not used locally.
+It reads two variables: `LAUNDRY_DOMAIN` (the DuckDNS name, set in `.env`) and `BACKEND_UPSTREAM`
+(optional, default `backend:8080`). Caddy gets and renews the certificate itself, so ports 80 and
+443 must be reachable. The compose service for Caddy and the backend is added in a later Part.
+
 ## Testing
 
 With the stack running:
