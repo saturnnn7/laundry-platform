@@ -1,8 +1,34 @@
 # Caddy gets and renews the certificate by itself (HTTP-01 on port 80),
 # so ports 80 and 443 must be reachable from the internet.
 # LAUNDRY_DOMAIN is the DuckDNS name, set in the .env file.
+
+# Query strings carry one-time tokens (email confirmation links), so no log may keep them.
+# The filter cuts everything from the first "?" in the request URI, in the Referer request
+# header and in the Location response header. Every logger below uses it.
+(no_query_in_logs) {
+	format filter {
+		wrap json
+		request>uri regexp \?.* ""
+		request>headers>Referer regexp \?.* ""
+		resp_headers>Location regexp \?.* ""
+	}
+}
+
+{
+	# The default log also gets the error log lines, which hold a copy of the request.
+	log {
+		output stderr
+		import no_query_in_logs
+	}
+}
+
 {$LAUNDRY_DOMAIN} {
 	encode zstd gzip
+
+	log {
+		output stdout
+		import no_query_in_logs
+	}
 
 	# The compose service for the backend is added in the next Part.
 	# It may set BACKEND_UPSTREAM; the default is the service name and port.
