@@ -239,9 +239,9 @@ docker compose -f infra/compose/compose.yaml up -d --wait
 
 ## Cloud deploy
 
-The VM runs `compose.cloud.yaml` from `/opt/laundry`: `postgres`, `mosquitto`, `backend` and
-`caddy`. Only ports 80, 443 and 8883 are published. The image is built on your laptop and copied
-to the VM, because there is no registry.
+The VM runs `compose.cloud.yaml` from `/opt/laundry`: five services, `postgres`, `mosquitto`,
+`mailpit`, `backend` and `caddy`. Only ports 80, 443 and 8883 are published. The image is built on
+your laptop and copied to the VM, because there is no registry.
 
 All commands run in PowerShell from the repo root, unless a step says "on the VM". Set these
 variables once in the window you use. Every later command relies on them.
@@ -259,8 +259,53 @@ $domain = "laundry-platform.duckdns.org"
 $tag = git rev-parse --short HEAD
 ```
 
+These variables live only in the PowerShell window where you set them. A new window, or a second
+window for the mail tunnel, starts empty and every command that uses them fails or does the wrong
+thing. Print them before you rely on them (no secret is in them):
+
+```powershell
+"ip=$ip key=$key remote=$remote domain=$domain tag=$tag"
+```
+
 **Warning:** `docker volume prune` and `docker system prune` delete the database volume. Never run
 them on the VM.
+
+### Network and settings
+
+`compose.cloud.yaml` fixes the subnet of the compose network instead of letting Docker pick one:
+
+| What | Value |
+|---|---|
+| Subnet of the `default` network | `172.30.0.0/24`, gateway `172.30.0.1` |
+| Addresses given out automatically | `172.30.0.128/25` (`ip_range`), so the low half stays free |
+| `mailpit` | `172.30.0.10`, fixed |
+
+The VM network (the AWS VPC) uses `172.31.0.0/16`, so the two do not overlap. Check once that the
+VM has no other route that starts with 172.30. The command must print nothing:
+
+```powershell
+ssh -i $key $remote "ip route | grep 172.30"
+```
+
+The backend gets these settings from `compose.cloud.yaml`. They are written in the compose file, not
+in `.env`, so `.env` has no new variable. The meaning of each is in `src/backend/README.md`
+("Account settings" and "Proxy trust").
+
+| Variable | Value |
+|---|---|
+| `ForwardedHeaders__TrustedNetworks__0` | `172.30.0.0/24` |
+| `Email__Smtp__Host` | `mailpit` |
+| `Email__Smtp__Port` | `1025` |
+| `Email__Smtp__From` | `no-reply@` and `LAUNDRY_DOMAIN` |
+| `Email__PublicBaseUrl` | `https://` and `LAUNDRY_DOMAIN` |
+| `Database__MigrateOnStartup` | `true` |
+| `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | `true` (the backend code limits who is trusted) |
+
+Why the trusted network must equal the subnet: Caddy reaches the backend from inside the compose
+network and adds the real client address to `X-Forwarded-For`. The backend reads that header only
+from a trusted network. If the value is not the subnet, the rate limiter sees only the address of
+Caddy and every user shares one limit. If it is wider than the subnet, a stranger could pick their own
+address. When you change the subnet in the compose file, change this value in the same edit.
 
 ### 1. Prerequisites
 
@@ -381,9 +426,9 @@ Do this again after any change in these files.
 ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$tag/' /opt/laundry/.env"
 # Check the value (the tag is not secret)
 ssh -i $key $remote "grep ^BACKEND_TAG= /opt/laundry/.env"
-# Create and start the four services
+# Create and start the five services
 ssh -i $key $remote "cd /opt/laundry && docker compose up -d"
-# All four must be Up; postgres must be healthy
+# All five must be Up; postgres and mailpit must be healthy
 ssh -i $key $remote "cd /opt/laundry && docker compose ps"
 ```
 
@@ -420,12 +465,15 @@ ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U 
 ### 11. Demo
 
 Register and log in. `Read-Host` asks for the values, so no password is typed in a command line or
-saved in the history. Use a password that is long enough for the backend rules.
+saved in the history. The password needs 10 to 128 characters. The account can log in before its
+email is confirmed; to confirm it, see "Mail" and "Auth checks".
 
 ```powershell
 # Ask for the email and the password
 $email = Read-Host "Email"
-$pw = Read-Host "Password" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+$sec = Read-Host "Password" -AsSecureString
+# Works in Windows PowerShell 5.1 and in PowerShell 7 (-AsPlainText exists only in 7)
+$pw = [System.Net.NetworkCredential]::new("", $sec).Password
 # Register
 $body = @{ email = $email; password = $pw } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "https://$domain/api/v1/auth/register" -ContentType "application/json" -Body $body
@@ -462,10 +510,13 @@ confirmed, or the route may need another role. Report it; do not change the stac
 
 ## Update
 
-Data stays: the volumes are not touched, only the backend container is replaced.
+Data stays: the volumes are not touched. The backend container is replaced, and the other
+services are replaced only when step 4 below says so.
+
+Build and ship the new image (steps 5 and 6), then:
 
 ```powershell
-# New tag from the new commit, then build and ship as in steps 5 and 6
+# 1. New tag from the new commit, build, save, copy, load
 $tag = git rev-parse --short HEAD
 docker build --platform linux/amd64 --build-context laundry-contracts=docs/api/contracts -t laundry-backend:$tag src/backend
 $tar = "laundry-backend-$tag.tar"
@@ -475,17 +526,55 @@ scp -i $key $tar "${remote}:/tmp/"
 Pop-Location
 ssh -i $key $remote "docker load -i /tmp/$tar && rm /tmp/$tar"
 Remove-Item "$env:TEMP\$tar"
-# Point .env at the new tag and recreate the services that changed
+# 2. Copy the files that changed FIRST: the compose file, the Caddyfile and the broker files (as in step 7)
+scp -i $key infra/compose/compose.cloud.yaml "${remote}:/opt/laundry/compose.yaml"
+scp -i $key -r infra/compose/mosquitto infra/compose/caddy infra/compose/sql "${remote}:/opt/laundry/"
+# 3. Point .env at the new tag
 ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$tag/' /opt/laundry/.env"
+# 4a. Only the image changed: recreate what changed
 ssh -i $key $remote "cd /opt/laundry && docker compose up -d && docker compose ps"
 ```
 
-Then repeat the checks of step 9. If a compose, Caddy or broker file changed, copy it first (step 7).
+If the network (subnet or addresses), the Caddyfile or a broker file (`mosquitto.conf`, `acl`)
+changed, use this in place of 4a. A running container keeps its old network, and Caddy and Mosquitto
+read their files only at start, so the stack must be recreated. `down` without `-v` removes the
+containers and the network and keeps every volume, so the data stays. Never add `-v`.
+
+```powershell
+# 4b. Network, Caddyfile or broker files changed
+ssh -i $key $remote "cd /opt/laundry && docker compose down && docker compose up -d && docker compose ps"
+```
+
+Then run "After a deploy". The mail in mailpit is lost when it is recreated.
+
+### A dropped upload
+
+If `scp` of the image stops half way, do not start over. Resume with `sftp`, which keeps the part
+that arrived. `$tar` is the file name from step 1 and the file is still in `$env:TEMP`.
+
+```powershell
+# The path with forward slashes, as sftp wants it
+$local = "$env:TEMP\$tar" -replace '\\','/'
+# put -a continues a partial file; the commands come from standard input
+"put -a `"$local`" /tmp/$tar" | sftp -i $key -b - $remote
+```
+
+Compare the two checksums. They must be the same. Only then load the image:
+
+```powershell
+# On the laptop
+(Get-FileHash "$env:TEMP\$tar").Hash.ToLower()
+# On the VM
+ssh -i $key $remote "sha256sum /tmp/$tar"
+# Same? Load it and clean up, then go on with step 2 above
+ssh -i $key $remote "docker load -i /tmp/$tar && rm /tmp/$tar"
+Remove-Item "$env:TEMP\$tar"
+```
 
 ## Rollback
 
 Old images stay on the VM until someone removes them by hand, so the previous version is still
-there.
+there. Roll back by changing `BACKEND_TAG` only. Keep the new compose file and the new Caddyfile.
 
 ```powershell
 # List the tags on the VM
@@ -496,23 +585,233 @@ ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$old/' /opt/laundry/.
 ssh -i $key $remote "cd /opt/laundry && docker compose up -d && docker compose ps"
 ```
 
-The database is not rolled back. If the newer version changed the schema, the older one may not
-start. Remove old images only on purpose, with `docker rmi laundry-backend:TAG` for one tag.
+The new compose file works with an older image: it only sets extra environment variables, and an
+older image ignores them. The database is not rolled back. The migration `AddRefreshTokens` only
+creates the table `identity.refresh_tokens` and its indexes (see
+`Identity.Infrastructure/Persistence/Migrations/20261222225323_AddRefreshTokens.cs`). It changes no
+other table, so an older image runs on it and leaves the table unused.
+
+**Warning:** an image from before the auth hardening has no rate limit and no lockout. Keep it
+running only as long as you must, and put the new image back as soon as you can. If another newer
+version changed the schema in another way, the older image may not start. Remove old images only on
+purpose, with `docker rmi laundry-backend:TAG` for one tag.
 
 ## Logs
 
 ```powershell
-# The last 100 lines of one service from the last 5 minutes (postgres, mosquitto, backend, caddy)
+# The last 100 lines of one service from the last 5 minutes (postgres, mosquitto, mailpit, backend, caddy)
 ssh -i $key $remote "cd /opt/laundry && docker compose logs --tail 100 --since 5m backend"
 # Search a log
 ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color --since 1h backend | grep -i -E 'error|fail|warn'"
 # Who connects to the broker
 ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color --since 10m mosquitto | grep -i -E 'connected|refused|error'"
-# Caddy: certificate and request problems
+# Caddy: certificate and request problems; its access log has no query strings
 ssh -i $key $remote "cd /opt/laundry && docker compose logs --tail 50 caddy"
+# The mail catcher
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --tail 50 mailpit"
 ```
 
 Logs rotate at 10 MB, 3 files per service.
+
+## Mail
+
+The cloud stack has no real mail server. The backend sends its email to `mailpit`, a catcher that
+keeps every message and delivers none. This is how you read the confirmation link.
+
+- The `mailpit` service has no `ports` section. Its address is `172.30.0.10` inside the compose network,
+  SMTP on 1025 and the web page on 8025. No port of it is ever published, so the internet cannot reach it.
+- Messages live in memory. They are lost when the `mailpit` container is recreated (an update that
+  recreates it, `down` and `up`, a reboot of the VM).
+
+Open the tunnel in a second PowerShell window. Set the variables there first (print them as shown
+above). The command prints nothing and must stay open while you read the mail. Close it with Ctrl+C.
+
+```powershell
+# Local port 18025 -> 172.30.0.10:8025 on the VM; -N runs no remote command
+ssh -i $key -N -L 18025:172.30.0.10:8025 $remote
+```
+
+The inbox is at http://localhost:18025 while the tunnel runs. To open it from the first window:
+
+```powershell
+Start-Process "http://localhost:18025"
+```
+
+Count the stored messages without a tunnel (the number is in the `Messages` field of the answer):
+
+```powershell
+ssh -i $key $remote "curl -s http://172.30.0.10:8025/api/v1/info"
+```
+
+## After a deploy
+
+Run these after every deploy or update. Each one has an expected result.
+
+```powershell
+# 1. Health: both answer 200
+curl.exe -sS "https://$domain/health"
+curl.exe -sS "https://$domain/health/ready"
+# 2. Five containers; postgres and mailpit must say healthy
+ssh -i $key $remote "cd /opt/laundry && docker compose ps --format '{{.Service}} {{.Status}}'"
+# 3. The network: expect 172.30.0.0/24 172.30.0.1 172.30.0.128/25
+ssh -i $key $remote "docker network inspect laundry_default --format '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}} {{.IPRange}}{{end}}'"
+# 4. The members of the network: mailpit must be at 172.30.0.10
+ssh -i $key $remote "docker network inspect laundry_default --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{println}}{{end}}'"
+# 5. Migration lines and the broker connection (the first start of this version also shows AddRefreshTokens)
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color backend | grep -i -E 'migration|Connected to the broker and subscribed to 3 topics'"
+```
+
+The Data Protection keys must survive a recreated backend container. List the key file, recreate
+only the backend, and list again. The file name and the time must be the same both times:
+
+```powershell
+ssh -i $key $remote "cd /opt/laundry && docker compose exec -T backend ls -l /home/app/.aspnet/DataProtection-Keys"
+ssh -i $key $remote "cd /opt/laundry && docker compose up -d --force-recreate --no-deps backend"
+ssh -i $key $remote "cd /opt/laundry && docker compose exec -T backend ls -l /home/app/.aspnet/DataProtection-Keys"
+```
+
+Caddy must not keep a query string. Send one request with a query (the answer is an error; that is
+fine), then read the log. The `confirm-email` lines must show a `uri` with the path only, and both
+counts must be 0 (`grep -c` prints 0 and finishes with exit code 1 when nothing matches):
+
+```powershell
+curl.exe -s -o NUL "https://$domain/api/v1/auth/confirm-email?userId=1&token=NOTASECRET"
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color caddy | grep confirm-email | tail -n 3"
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color caddy | grep -c 'token='"
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color backend | grep -c 'token='"
+```
+
+No account may have lockout switched off. The SQL is sent on standard input, so no quote has to
+survive the shell. Expected: 0.
+
+```powershell
+'SELECT count(*) FROM identity.accounts WHERE NOT "LockoutEnabled";' | ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U laundry -d laundry"
+```
+
+## Auth checks
+
+These checks run from the laptop against the public name. They use a generated email and a
+generated password, and print only route names and status codes, never a token or a password. You
+need the open mail tunnel from "Mail". Set the helpers once in the window you use:
+
+```powershell
+# Base address of the API
+$api = "https://$domain/api/v1"
+# Generated email and password (32 characters without look-alike letters, 24 chosen)
+$chars = 'abcdefghijkmnpqrstuvwxyz23456789'
+$mail = "check-$(Get-Random -Maximum 1000000)@example.test"
+$pw = -join (1..24 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+# POST a JSON body. It prints the route and the status code only, and keeps the answer in $last
+function Invoke-AuthCall {
+    param([string]$Route, $Payload)
+    $global:last = $null
+    $code = 0
+    try {
+        $r = Invoke-WebRequest -Method Post -Uri "$api/$Route" -ContentType "application/json" -Body ($Payload | ConvertTo-Json) -UseBasicParsing
+        $code = [int]$r.StatusCode
+        if ($r.Content) { $global:last = $r.Content | ConvertFrom-Json }
+    }
+    catch {
+        if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+    }
+    Write-Host "$Route $code"
+}
+```
+
+### a. Register, confirm, log in
+
+```powershell
+# Register: 201
+Invoke-AuthCall "auth/register" @{ email = $mail; password = $pw }
+# Log in: 200; the access token goes into a header, not to the screen
+Invoke-AuthCall "auth/login" @{ email = $mail; password = $pw }
+$auth = @{ Authorization = "Bearer $($last.accessToken)" }
+# Before the link is opened: False
+(Invoke-RestMethod -Uri "$api/me" -Headers $auth).emailConfirmed
+# Open the inbox, open the newest mail and click the link in it
+Start-Process "http://localhost:18025"
+```
+
+After the click the browser shows `emailConfirmed` true. The link starts with
+`https://` and the domain, because of `Email__PublicBaseUrl`. Then:
+
+```powershell
+# After the link: True (read from the database on every call, no new login needed)
+(Invoke-RestMethod -Uri "$api/me" -Headers $auth).emailConfirmed
+```
+
+### b. Refresh and logout
+
+```powershell
+# New login, then the first refresh: 200, and the refresh token must be a new one
+Invoke-AuthCall "auth/login" @{ email = $mail; password = $pw }
+$first = $last
+Invoke-AuthCall "auth/refresh" @{ refreshToken = $first.refreshToken }
+$second = $last
+"new refresh token differs: $($second.refreshToken -ne $first.refreshToken)"
+# Reuse of the old token: 401, and the whole login is revoked
+Invoke-AuthCall "auth/refresh" @{ refreshToken = $first.refreshToken }
+# The newest token is revoked too: 401
+Invoke-AuthCall "auth/refresh" @{ refreshToken = $second.refreshToken }
+# A fresh login, then logout: 204, and a refresh after it: 401
+Invoke-AuthCall "auth/login" @{ email = $mail; password = $pw }
+$third = $last
+Invoke-AuthCall "auth/logout" @{ refreshToken = $third.refreshToken }
+Invoke-AuthCall "auth/refresh" @{ refreshToken = $third.refreshToken }
+```
+
+Expected lines in order: login 200, refresh 200, `new refresh token differs: True`, refresh 401,
+refresh 401, login 200, logout 204, refresh 401.
+
+### c. The limiter and the client address
+
+Login is limited to 10 calls per minute per client address. The client address is the one Caddy saw,
+not a header the caller wrote. So 11 calls with a different fake `X-Forwarded-For` each time must
+still hit the limit, and a call from another address (the VM) must not be blocked.
+
+```powershell
+# Let the window of the earlier checks pass
+Start-Sleep -Seconds 65
+# A login body for an unknown email; a file, because quotes break on the way to curl.exe
+Set-Content -Path "$env:TEMP\login.json" -Value '{"email":"nobody@example.test","password":"wrong-password-1"}' -Encoding ascii
+# The same file on the VM
+scp -i $key "$env:TEMP\login.json" "${remote}:/tmp/login.json"
+# 11 quick calls, a different fake X-Forwarded-For each time. Expect 10 lines with 401, then 429 with a Retry-After number
+1..11 | ForEach-Object { "$_ " + (curl.exe -s -o NUL -w '%{http_code} retry-after=%header{retry-after}' -H "Content-Type: application/json" -H "X-Forwarded-For: 10.9.8.$_" --data "@$env:TEMP\login.json" "https://$domain/api/v1/auth/login") }
+# At once, while the laptop is blocked: one call from the VM. Expect 401, not 429
+ssh -i $key $remote "curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data @/tmp/login.json https://$domain/api/v1/auth/login"
+```
+
+The VM call prints `401` with no line break after it. Now show the client addresses Caddy logged
+for the login route. Expect two addresses: your own with a count of 11 and the address of the VM with 1.
+The pattern reads IPv4 only; if your own address is IPv6, only the VM line shows.
+
+```powershell
+ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color caddy | grep auth/login | grep -o 'client_ip.:.[0-9.]*' | sort | uniq -c"
+# Remove the file on the VM and here
+ssh -i $key $remote "rm /tmp/login.json"
+Remove-Item "$env:TEMP\login.json"
+```
+
+### d. Lockout
+
+Five wrong passwords lock the account for 15 minutes. A locked account answers 401
+`invalid-credentials`, also for the correct password, so the answer does not show the lock. The
+proof is in the database.
+
+```powershell
+# Let the limiter window of step c pass
+Start-Sleep -Seconds 65
+# A new account
+$mail2 = "check-$(Get-Random -Maximum 1000000)@example.test"
+$pw2 = -join (1..24 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+Invoke-AuthCall "auth/register" @{ email = $mail2; password = $pw2 }
+# Five wrong passwords, then the correct one: six lines with 401
+1..5 | ForEach-Object { Invoke-AuthCall "auth/login" @{ email = $mail2; password = "wrong-password-$_" } }
+Invoke-AuthCall "auth/login" @{ email = $mail2; password = $pw2 }
+# The lock in the database: expect t
+"SELECT `"LockoutEnd`" > now() AS locked FROM identity.accounts WHERE `"Email`" = '$mail2';" | ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U laundry -d laundry"
+```
 
 ## Firewall check
 
@@ -541,7 +840,7 @@ drops the packets and gives no answer.
 ssh -i $key $remote "cd /opt/laundry && docker compose down && docker compose up -d && docker compose ps"
 # Reboot the VM; every service has restart: unless-stopped
 ssh -i $key $remote "sudo reboot"
-# After about a minute: all four services are Up again, without any command from you
+# After about a minute: all five services are Up again, without any command from you
 ssh -i $key $remote "cd /opt/laundry && docker compose ps"
 curl.exe -sS "https://$domain/health/ready"
 ```
@@ -551,17 +850,30 @@ Never add `-v` to `down`: it deletes the database.
 
 ## When the home IP changes
 
-SSH is open from one address only (`admin_cidr`, a /32). When your IP changes, SSH times out. Set
-the new address in `infra/terraform/vm/terraform.tfvars` (`admin_cidr = "x.x.x.x/32"`), then plan
-first and read the plan: only the security group rule for port 22 may change.
+SSH is open from one address only (`admin_cidr`, a /32). When your IP changes, SSH times out. A
+phone hotspot changes the address often, so do this before a demo, from the network you will use.
 
 ```powershell
+# Read the current public address; stop if the answer is not an IPv4 address
+$myip = (Invoke-RestMethod -Uri "https://checkip.amazonaws.com").ToString().Trim()
+if ($myip -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { throw "Not an IPv4 address" }
+# Replace the admin_cidr line in terraform.tfvars with the new address
+$tfvars = "infra/terraform/vm/terraform.tfvars"
+(Get-Content $tfvars) -replace '^admin_cidr\s*=.*', ('admin_cidr     = "' + $myip + '/32"') | Set-Content -Path $tfvars -Encoding ascii
+# Check the line
+Select-String -Path $tfvars -Pattern '^admin_cidr'
+# Log in to AWS (the session may have expired), then plan first and read the plan:
+# only the security group rule for port 22 may change
+aws login
 terraform -chdir=infra/terraform/vm plan
 terraform -chdir=infra/terraform/vm apply
+# Keep a copy of the state outside the repo
+Copy-Item infra\terraform\vm\terraform.tfstate "$env:USERPROFILE\Documents\laundry-tfstate\vm\" -Force
+# SSH works again: this prints ok
+ssh -i $key $remote "echo ok"
 ```
 
-Run `aws login` first if the session has expired. Ports 80, 443 and 8883 are open to everyone and
-do not depend on this.
+Ports 80, 443 and 8883 are open to everyone and do not depend on this.
 
 ## Cost and stop
 
@@ -586,3 +898,5 @@ None of these is an error to fix.
 - A failed command on `__EFMigrationsHistory` during the first migration: the table does not exist
   yet, and the migration creates it.
 - Requests from internet scanners to unknown paths, answered with 404.
+- Mailpit warns that its web page has no password. This is expected: the page is not published and
+  is reached only through an SSH tunnel.
