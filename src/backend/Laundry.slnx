@@ -15,6 +15,13 @@
     <Project Path="src/Modules/Identity/Identity.Domain/Laundry.Identity.Domain.csproj" />
     <Project Path="src/Modules/Identity/Identity.Infrastructure/Laundry.Identity.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Laundries/">
+    <Project Path="src/Modules/Laundries/Laundries.Api/Laundry.Laundries.Api.csproj" />
+    <Project Path="src/Modules/Laundries/Laundries.Application/Laundry.Laundries.Application.csproj" />
+    <Project Path="src/Modules/Laundries/Laundries.Contracts/Laundry.Laundries.Contracts.csproj" />
+    <Project Path="src/Modules/Laundries/Laundries.Domain/Laundry.Laundries.Domain.csproj" />
+    <Project Path="src/Modules/Laundries/Laundries.Infrastructure/Laundry.Laundries.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Resources/">
     <Project Path="src/Modules/Resources/Resources.Api/Laundry.Resources.Api.csproj" />
     <Project Path="src/Modules/Resources/Resources.Application/Laundry.Resources.Application.csproj" />

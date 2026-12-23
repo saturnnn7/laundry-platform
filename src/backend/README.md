@@ -1,7 +1,7 @@
 # Backend
 
 The backend is a .NET 10 modular monolith. The Host is the only runnable project.
-The Identity module (accounts, email confirmation, login, JWT access tokens, refresh tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. Other modules come later.
+The Identity module (accounts, email confirmation, login, JWT access tokens, refresh tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. The Laundries module exists as an empty skeleton: its five projects, its `laundries` schema and its migration history table, and no features yet. Other modules come later.
 
 ## Requirements
 
@@ -16,6 +16,7 @@ src/backend
   src/BuildingBlocks/Domain     Result and Error types
   src/BuildingBlocks/Api        endpoint registration, ProblemDetails helpers
   src/Modules/Identity          accounts, email confirmation, login, JWT and refresh tokens
+  src/Modules/Laundries         laundries, memberships and invites (skeleton only, no features yet)
   src/Modules/Resources         machines (washers and dryers) and the development seed
   src/Modules/Telemetry         MQTT messages, machine state, readings, machine routes
   tests/Laundry.Tests           unit, API, architecture and database tests (xUnit)
