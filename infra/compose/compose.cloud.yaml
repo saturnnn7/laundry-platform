@@ -4,6 +4,7 @@
 # Only ports 80, 443 and 8883 are published. PostgreSQL has no published port
 # on purpose: only the backend reaches it, over the compose network.
 # The plain MQTT port 1883 is never mapped; the broker has no plain listener.
+# The mail catcher (mailpit) publishes nothing either; see the comment on it.
 #
 # Key files on the VM (mode 600):
 #   certs/backend.key    owned by uid 1654 (the backend container user)
@@ -15,6 +16,17 @@ x-logging: &default-logging
   options:
     max-size: "10m"
     max-file: "3"
+
+networks:
+  # Fixed subnet, so the backend can trust it by address (ForwardedHeaders__TrustedNetworks__0
+  # below must be this subnet). Containers without a fixed address get one from the upper
+  # half, so the low addresses stay free for fixed ones (mailpit is 172.30.0.10).
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+          ip_range: 172.30.0.128/25
 
 services:
   postgres:
@@ -51,6 +63,24 @@ services:
       - mosquitto-data:/mosquitto/data
     logging: *default-logging
 
+  # Mail catcher: it accepts any mail and delivers none. No port is published and there is
+  # no volume, so messages live in memory only. To read them, open an SSH tunnel to
+  # 172.30.0.10:8025 (the web page of mailpit) from your own machine.
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    platform: linux/amd64
+    restart: unless-stopped
+    networks:
+      default:
+        ipv4_address: 172.30.0.10
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    logging: *default-logging
+
   backend:
     image: laundry-backend:${BACKEND_TAG:?set BACKEND_TAG in /opt/laundry/.env}
     platform: linux/amd64
@@ -74,6 +104,13 @@ services:
       # URLs and the browser blocks them. Safe because port 8080 is not published
       # and only Caddy reaches the backend.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      # The proxy network: must be the subnet of the default network above. The backend
+      # reads X-Forwarded-For only from this network.
+      ForwardedHeaders__TrustedNetworks__0: 172.30.0.0/24
+      Email__Smtp__Host: mailpit
+      Email__Smtp__Port: "1025"
+      Email__Smtp__From: no-reply@${LAUNDRY_DOMAIN:?set LAUNDRY_DOMAIN in /opt/laundry/.env}
+      Email__PublicBaseUrl: https://${LAUNDRY_DOMAIN:?set LAUNDRY_DOMAIN in /opt/laundry/.env}
     volumes:
       - ${CERTS_DIR:-./certs}/ca.crt:/certs/ca.crt:ro
       - ${CERTS_DIR:-./certs}/backend.crt:/certs/backend.crt:ro
