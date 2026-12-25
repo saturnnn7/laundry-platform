@@ -72,6 +72,29 @@ public class LaundryFormatsTests
         Assert.Equal("laundry-visibility-invalid", result.Error.Code);
     }
 
+
+    [Theory]
+    [InlineData("resident", LaundryRole.Resident)]
+    [InlineData("Technician", LaundryRole.Technician)]
+    [InlineData("ADMIN", LaundryRole.Admin)]
+    public void ParseRole_AcceptsTheThreeWordsInAnyCase(string text, LaundryRole expected) =>
+        Assert.Equal(expected, LaundryFormats.ParseRole(text).Value);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" admin")]
+    [InlineData("owner")]
+    [InlineData("0")]
+    [InlineData("2")]
+    public void ParseRole_RefusesEverythingElse(string? text)
+    {
+        var result = LaundryFormats.ParseRole(text);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("role-invalid", result.Error.Code);
+        Assert.Equal(ErrorType.Validation, result.Error.Type);
+    }
     [Fact]
     public void Enums_AreWrittenInLowerCase()
     {

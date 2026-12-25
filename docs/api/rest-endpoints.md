@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far the Identity, Machines and Laundries routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity, Machines, Laundries and laundry member routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -613,7 +613,7 @@ So a caller who may not see a private laundry gets 404 even when the body is inv
 | 401 | `unauthorized` | No valid token |
 | 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
 | 404 | `laundry-not-found` | See check 1 above |
-| 409 | `concurrent-update` | Another request changed the laundry while this one was saving. Nothing was changed; read the laundry and send the change again |
+| 409 | `concurrent-update` | Another request changed the laundry (its settings or its members) after this one read it. Nothing was changed; read the laundry and send the change again. Two updates that start from the same state can never both be saved, even if they change different fields |
 
 ### GET /api/v1/laundries/mine
 
@@ -653,3 +653,104 @@ Example response:
 
 { "items": [ { "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "name": "Campus Laundry", "city": "Warsaw", "visibility": "public", "role": "admin" } ], "nextCursor": null }
 ```
+
+### Members
+
+The member routes are under `/api/v1/laundries/{id}/members`. They need a token. A confirmed email is not needed. They are shown in Swagger under the tag `Members`.
+
+| Method | Path | Purpose | Who |
+|---|---|---|---|
+| GET | `/api/v1/laundries/{id}/members` | List the members, one page at a time | Admin of the laundry |
+| PATCH | `/api/v1/laundries/{id}/members/{accountId}` | Change the role of a member | Admin of the laundry |
+| DELETE | `/api/v1/laundries/{id}/members/{accountId}` | Remove a member | Admin of the laundry |
+| DELETE | `/api/v1/laundries/{id}/members/me` | Leave the laundry | Any member |
+
+`id` and `accountId` are GUIDs. A value that is not a GUID (other than `me` in the last route) does not match the route and gives the plain 404 `not-found`.
+
+The role is read from the database on every request. A member who was demoted or removed loses the rights on the very next request, with the same token.
+
+Order of the checks. The first one that fails gives the answer:
+
+1. The laundry does not exist, or it is private and the caller is not a member: 404 `laundry-not-found`. It is the same answer as for the laundry routes above.
+2. The route needs an Admin and the caller is not one: 403 `laundry-admin-required`. (Leave has no such check.)
+3. The input is not valid: 400.
+4. The account is not a member of this laundry: 404 `member-not-found`.
+5. The change would leave the laundry without an Admin: 409 `last-admin`.
+
+Leaving a public laundry the caller is not a member of gives 404 `member-not-found`. Leaving a private laundry the caller is not a member of gives 404 `laundry-not-found`, as step 1 says. A save that loses a race gives 409 `concurrent-update` and changes nothing.
+
+The last Admin cannot be demoted, removed or leave. Setting the only Admin to `admin` again is not a demotion and answers 200. When a second Admin exists, the first one can be demoted, removed or leave.
+
+#### The member object
+
+| Field | Type | Notes |
+|---|---|---|
+| `accountId` | GUID | |
+| `email` | text or `null` | The email of the account. `null` when the Identity module does not know the account |
+| `role` | text | `resident`, `technician` or `admin` |
+| `joinedAt` | text | UTC instant, ends with `Z` |
+
+#### GET /api/v1/laundries/{id}/members
+
+Lists the members ordered by `accountId`. The pages work like those of `GET /api/v1/laundries/mine`: `limit` is 1 to 100 (default 50), `cursor` is the `nextCursor` of the previous page, and the server reads one row more than `limit` to know whether `nextCursor` is `null`. The cursor holds only the account id of the last item, so members who join or leave meanwhile do not move or repeat the items already read.
+
+Success: 200 with `{ "items": [ member objects ], "nextCursor": text or null }`.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invalid-limit` | `limit` is below 1 or above 100 |
+| 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
+| 400 | `bad-request` | `limit` is not a number |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+
+When both `limit` and `cursor` are wrong, the answer is `invalid-limit`.
+
+Example response:
+
+```
+200 OK
+
+{ "items": [ { "accountId": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e01", "email": "anna@example.com", "role": "admin", "joinedAt": "2027-01-10T12:00:00Z" } ], "nextCursor": null }
+```
+
+#### PATCH /api/v1/laundries/{id}/members/{accountId}
+
+Body: `{ "role": "technician" }`. The role is `resident`, `technician` or `admin`, in any letter case. Success: 200 with the member object after the change. Setting the role the member already has is not an error and changes nothing.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `role-invalid` | `role` is missing, `null`, empty or not one of the three words |
+| 400 | `bad-request` | The body is missing, is not JSON, or `role` is not text |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+| 404 | `member-not-found` | `accountId` is not a member of this laundry |
+| 409 | `last-admin` | The member is the only Admin and the new role is not `admin` |
+| 409 | `concurrent-update` | A save that lost a race |
+
+#### DELETE /api/v1/laundries/{id}/members/{accountId}
+
+Removes the member. Success: 204 with no body. An Admin may remove themselves here if another Admin exists.
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+| 404 | `member-not-found` | `accountId` is not a member of this laundry |
+| 409 | `last-admin` | The member is the only Admin |
+| 409 | `concurrent-update` | A save that lost a race |
+
+#### DELETE /api/v1/laundries/{id}/members/me
+
+The caller leaves the laundry. Any member may call it, in any role. Success: 204 with no body.
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No valid token |
+| 404 | `laundry-not-found` | See check 1 above |
+| 404 | `member-not-found` | The laundry is public and the caller is not a member |
+| 409 | `last-admin` | The caller is the only Admin |
+| 409 | `concurrent-update` | A save that lost a race |

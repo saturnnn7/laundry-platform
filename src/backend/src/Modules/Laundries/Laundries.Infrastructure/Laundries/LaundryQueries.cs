@@ -67,4 +67,25 @@ internal sealed class LaundryQueries(LaundriesDbContext context) : ILaundryQueri
 
         return rows.Select(r => new MyLaundryView(r.Id.Value, r.Name, r.City, r.Visibility, r.Role)).ToList();
     }
+
+    public async Task<IReadOnlyList<MemberRow>> ListMembersAsync(
+        LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        // As in the list of laundries: the cursor test on a converted id is plain SQL.
+        var memberships = afterAccountId is { } after
+            ? context.Memberships.FromSql($"SELECT * FROM laundries.memberships WHERE \"AccountId\" > {after}")
+            : context.Memberships;
+
+        var rows = await memberships
+            .AsNoTracking()
+            .Where(m => m.LaundryId == laundryId)
+            .OrderBy(m => m.AccountId)
+            .Take(limit)
+            .Select(m => new { m.AccountId, m.Role, m.JoinedAt })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new MemberRow(r.AccountId.Value, r.Role, r.JoinedAt)).ToList();
+    }
 }

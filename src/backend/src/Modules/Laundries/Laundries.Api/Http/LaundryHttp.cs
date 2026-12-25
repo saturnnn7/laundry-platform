@@ -51,6 +51,19 @@ internal sealed record MyLaundryResponse(Guid Id, string Name, string City, stri
 
 internal sealed record MyLaundriesResponse(IReadOnlyList<MyLaundryResponse> Items, string? NextCursor);
 
+internal sealed record MemberRoleRequest(string? Role);
+
+internal sealed record MemberResponse(Guid AccountId, string? Email, string Role, DateTime JoinedAt)
+{
+    public static MemberResponse From(MemberView view) => new(
+        view.AccountId,
+        view.Email,
+        LaundryFormats.Format(view.Role),
+        view.JoinedAt.UtcDateTime);
+}
+
+internal sealed record MembersResponse(IReadOnlyList<MemberResponse> Items, string? NextCursor);
+
 internal static class CallerExtensions
 {
     // The caller is always the account of the token, never a value from the request.

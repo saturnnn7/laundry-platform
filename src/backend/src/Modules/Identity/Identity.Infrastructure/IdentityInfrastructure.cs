@@ -1,4 +1,5 @@
 using Laundry.Identity.Application;
+using Laundry.Identity.Contracts;
 using Laundry.Identity.Domain;
 using Laundry.Identity.Infrastructure.Accounts;
 using Laundry.Identity.Infrastructure.Mail;
@@ -53,6 +54,7 @@ public static class IdentityInfrastructure
 
         services.AddSingleton<DummyPasswordHash>();
         services.AddScoped<IAccountService, AccountService>();
+        services.AddScoped<IAccountEmails, AccountEmails>();
         services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))

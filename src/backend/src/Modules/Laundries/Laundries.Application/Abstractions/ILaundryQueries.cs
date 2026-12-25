@@ -12,4 +12,8 @@ public interface ILaundryQueries
     // The laundries the caller is a member of, ordered by laundry id, the ones after afterLaundryId.
     Task<IReadOnlyList<MyLaundryView>> ListMineAsync(
         AccountId caller, Guid? afterLaundryId, int limit, CancellationToken cancellationToken);
+
+    // The members of one laundry, ordered by account id, the ones after afterAccountId.
+    Task<IReadOnlyList<MemberRow>> ListMembersAsync(
+        LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken);
 }

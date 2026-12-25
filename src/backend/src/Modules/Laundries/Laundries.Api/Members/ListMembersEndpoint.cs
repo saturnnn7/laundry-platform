@@ -1,0 +1,47 @@
+using System.Security.Claims;
+using Laundry.BuildingBlocks.Api;
+using Laundry.Laundries.Api.Http;
+using Laundry.Laundries.Application;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace Laundry.Laundries.Api.Members;
+
+internal sealed class ListMembersEndpoint : IEndpoint
+{
+    public void Map(IEndpointRouteBuilder routes) =>
+        routes.MapGet("/laundries/{id:guid}/members", HandleAsync)
+            .WithName("ListMembers")
+            .WithTags("Members")
+            .WithSummary("List the members of a laundry (Admin only)")
+            .WithDescription("Ordered by account id. Pass the nextCursor of a page as the cursor of the next call. The limit is 1 to 100 and defaults to 50.")
+            .Produces<MembersResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+    private static async Task<IResult> HandleAsync(
+        Guid id,
+        string? cursor,
+        int? limit,
+        ClaimsPrincipal user,
+        ListMembersHandler handler,
+        CancellationToken cancellationToken)
+    {
+        if (!user.TryGetAccountId(out var caller))
+        {
+            return Results.Challenge();
+        }
+
+        var result = await handler.HandleAsync(new ListMembersQuery(caller, id, cursor, limit), cancellationToken);
+        if (result.IsFailure)
+        {
+            return result.Error.ToProblem();
+        }
+
+        var page = result.Value;
+        return Results.Ok(new MembersResponse([.. page.Items.Select(MemberResponse.From)], page.NextCursor));
+    }
+}
