@@ -64,6 +64,51 @@ internal sealed record MemberResponse(Guid AccountId, string? Email, string Role
 
 internal sealed record MembersResponse(IReadOnlyList<MemberResponse> Items, string? NextCursor);
 
+internal sealed record InviteRequest(string? Role, int? MaxUses, string? ExpiresAt);
+
+internal sealed record InviteResponse(
+    Guid Id,
+    string Role,
+    int MaxUses,
+    int Uses,
+    DateTime ExpiresAt,
+    string State,
+    DateTime CreatedAt)
+{
+    public static InviteResponse From(InviteView view) => new(
+        view.Id,
+        LaundryFormats.Format(view.Role),
+        view.MaxUses,
+        view.Uses,
+        view.ExpiresAt.UtcDateTime,
+        LaundryFormats.Format(view.State),
+        view.CreatedAt.UtcDateTime);
+}
+
+// The answer to the creation: the code is in this answer only. The fields keep the order id, code, ...
+internal sealed record CreatedInviteResponse(
+    Guid Id,
+    string Code,
+    string Role,
+    int MaxUses,
+    int Uses,
+    DateTime ExpiresAt,
+    string State,
+    DateTime CreatedAt)
+{
+    public static CreatedInviteResponse From(CreatedInviteView view) => new(
+        view.Invite.Id,
+        view.Code,
+        LaundryFormats.Format(view.Invite.Role),
+        view.Invite.MaxUses,
+        view.Invite.Uses,
+        view.Invite.ExpiresAt.UtcDateTime,
+        LaundryFormats.Format(view.Invite.State),
+        view.Invite.CreatedAt.UtcDateTime);
+}
+
+internal sealed record InvitesResponse(IReadOnlyList<InviteResponse> Items, string? NextCursor);
+
 internal static class CallerExtensions
 {
     // The caller is always the account of the token, never a value from the request.

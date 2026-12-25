@@ -41,3 +41,28 @@ public sealed record MembersPage(IReadOnlyList<MemberView> Items, string? NextCu
 
 // A member as the database holds it, before the email is added.
 public sealed record MemberRow(Guid AccountId, LaundryRole Role, DateTimeOffset JoinedAt);
+
+// An invite as an Admin sees it. Never the code and never the hash.
+public sealed record InviteView(
+    Guid Id,
+    LaundryRole Role,
+    int MaxUses,
+    int Uses,
+    DateTimeOffset ExpiresAt,
+    InviteState State,
+    DateTimeOffset CreatedAt);
+
+// The answer to the creation of an invite: the only time the code is shown.
+public sealed record CreatedInviteView(InviteView Invite, string Code);
+
+public sealed record InvitesPage(IReadOnlyList<InviteView> Items, string? NextCursor);
+
+// An invite as the database holds it, without the hash.
+public sealed record InviteRow(
+    Guid Id,
+    LaundryRole Role,
+    int MaxUses,
+    int UsedCount,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset? RevokedAt,
+    DateTimeOffset CreatedAt);

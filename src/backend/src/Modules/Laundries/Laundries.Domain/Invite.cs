@@ -86,19 +86,23 @@ public sealed class Invite
     // UsedUp, Expired, Active. UsedUp beats Expired because an invite can only be used while it is
     // active, so one that is both was used up before it expired. It is expired from the instant
     // ExpiresAt, not after it.
-    public InviteState GetState(DateTimeOffset now)
+    public InviteState GetState(DateTimeOffset now) => StateOf(RevokedAt, UsedCount, MaxUses, ExpiresAt, now);
+
+    // The same rule for values read straight from the table, without loading the entity.
+    public static InviteState StateOf(
+        DateTimeOffset? revokedAt, int usedCount, int maxUses, DateTimeOffset expiresAt, DateTimeOffset now)
     {
-        if (RevokedAt is not null)
+        if (revokedAt is not null)
         {
             return InviteState.Revoked;
         }
 
-        if (UsedCount >= MaxUses)
+        if (usedCount >= maxUses)
         {
             return InviteState.UsedUp;
         }
 
-        return now.ToUniversalTime() >= ExpiresAt ? InviteState.Expired : InviteState.Active;
+        return now.ToUniversalTime() >= expiresAt.ToUniversalTime() ? InviteState.Expired : InviteState.Active;
     }
 
     // Revoking twice keeps the first time.

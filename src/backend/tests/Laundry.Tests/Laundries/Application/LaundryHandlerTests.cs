@@ -51,6 +51,9 @@ public class LaundryHandlerTests
 
         public Task<IReadOnlyList<MemberRow>> ListMembersAsync(LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<MemberRow>>([]);
+
+        public Task<IReadOnlyList<InviteRow>> ListInvitesAsync(LaundryId laundryId, Guid? afterInviteId, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<InviteRow>>([]);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

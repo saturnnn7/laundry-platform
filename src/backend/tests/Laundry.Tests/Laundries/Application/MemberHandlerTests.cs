@@ -69,6 +69,9 @@ public class MemberHandlerTests
             RequestedAfter = afterAccountId;
             return Task.FromResult(members ?? []);
         }
+
+        public Task<IReadOnlyList<InviteRow>> ListInvitesAsync(LaundryId laundryId, Guid? afterInviteId, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<InviteRow>>([]);
     }
 
     private static LaundryView ViewOf(Visibility visibility, LaundryRole? role) => new(
