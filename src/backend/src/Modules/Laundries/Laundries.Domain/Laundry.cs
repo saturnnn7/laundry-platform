@@ -5,9 +5,10 @@ namespace Laundry.Laundries.Domain;
 // A laundry and its members. The aggregate keeps one rule across the members: a laundry always has
 // at least one Admin.
 //
-// Version counts the changes that must not run in parallel: a real role change or a removal. It is
-// the concurrency token, so two requests that each remove "the other" Admin cannot both succeed.
-// Changing the settings and adding a member do not change it.
+// Version counts the changes that must not run in parallel: a real change of the settings, a real
+// role change or a removal. It is the concurrency token, so two requests that each remove "the
+// other" Admin, or that each change one of the opening hours, cannot both succeed. Adding a member
+// and an update that changes nothing do not change it.
 //
 // ChangeRole and RemoveMember need the members loaded, because they count the Admins. AddMember
 // works on a laundry loaded without its members: it checks duplicates only among the loaded ones,
@@ -81,7 +82,9 @@ public sealed class Laundry
         return laundry;
     }
 
-    // Changes every setting or none.
+    // Changes every setting or none. A real change raises the Version, so two updates that were
+    // read from the same state cannot both be saved: each may be valid alone and wrong together.
+    // An update that changes nothing leaves the Version alone.
     public Result UpdateSettings(
         string? name,
         string? city,
@@ -97,7 +100,11 @@ public sealed class Laundry
             return Result.Failure(settings.Error);
         }
 
-        Apply(settings.Value);
+        if (Apply(settings.Value))
+        {
+            Version++;
+        }
+
         return Result.Success();
     }
 
@@ -176,8 +183,17 @@ public sealed class Laundry
 
     private bool IsLastAdmin() => _memberships.Count(m => m.Role == LaundryRole.Admin) <= 1;
 
-    private void Apply(Settings settings)
+    // True when at least one value really changed.
+    private bool Apply(Settings settings)
     {
+        var changed = Name != settings.Name
+            || City != settings.City
+            || TimeZoneId != settings.TimeZoneId
+            || Currency != settings.Currency
+            || OpensAt != settings.OpensAt
+            || ClosesAt != settings.ClosesAt
+            || Visibility != settings.Visibility;
+
         Name = settings.Name;
         City = settings.City;
         TimeZoneId = settings.TimeZoneId;
@@ -185,6 +201,7 @@ public sealed class Laundry
         OpensAt = settings.OpensAt;
         ClosesAt = settings.ClosesAt;
         Visibility = settings.Visibility;
+        return changed;
     }
 
     private static Result<Settings> Validate(

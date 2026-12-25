@@ -33,3 +33,11 @@ public sealed record LaundryView(
 public sealed record MyLaundryView(Guid Id, string Name, string City, Visibility Visibility, LaundryRole Role);
 
 public sealed record MyLaundriesPage(IReadOnlyList<MyLaundryView> Items, string? NextCursor);
+
+// One member of a laundry. Email is null when Identity does not know the account.
+public sealed record MemberView(Guid AccountId, string? Email, LaundryRole Role, DateTimeOffset JoinedAt);
+
+public sealed record MembersPage(IReadOnlyList<MemberView> Items, string? NextCursor);
+
+// A member as the database holds it, before the email is added.
+public sealed record MemberRow(Guid AccountId, LaundryRole Role, DateTimeOffset JoinedAt);

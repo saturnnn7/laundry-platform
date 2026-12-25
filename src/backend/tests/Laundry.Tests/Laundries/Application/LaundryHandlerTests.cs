@@ -48,6 +48,9 @@ public class LaundryHandlerTests
             RequestedAfter = afterLaundryId;
             return Task.FromResult(mine ?? []);
         }
+
+        public Task<IReadOnlyList<MemberRow>> ListMembersAsync(LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<MemberRow>>([]);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

@@ -192,7 +192,7 @@ public class LaundriesPersistenceTests(PostgresFixture postgres)
         var stored = await LoadAsync(check, laundry.Id);
         Assert.Equal(("Renamed", "Gdansk", "UTC", "EUR"), (stored.Name, stored.City, stored.TimeZoneId, stored.Currency));
         Assert.Equal((new TimeOnly(9, 0), new TimeOnly(20, 30), Visibility.Private), (stored.OpensAt, stored.ClosesAt, stored.Visibility));
-        Assert.Equal(1, stored.Version);
+        Assert.Equal(2, stored.Version);
         Assert.Single(stored.Memberships);
     }
 

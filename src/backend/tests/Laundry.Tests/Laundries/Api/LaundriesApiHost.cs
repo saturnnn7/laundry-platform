@@ -69,7 +69,7 @@ internal sealed class LaundriesApiHost : IAsyncDisposable
         var login = await _client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = Password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var token = JsonDocument.Parse(await login.Content.ReadAsStringAsync()).RootElement.GetProperty("accessToken").GetString()!;
-        return new Caller(this, id, token);
+        return new Caller(this, id, token, email);
     }
 
     public Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token, object? body)
@@ -88,13 +88,15 @@ internal sealed class LaundriesApiHost : IAsyncDisposable
         return _client.SendAsync(request);
     }
 
-    // Adds a member straight in the database, as a later route will.
-    public async Task AddMemberAsync(Guid laundryId, Caller account, LaundryRole role)
+    // Adds a member straight in the database.
+    public Task AddMemberAsync(Guid laundryId, Caller account, LaundryRole role) => AddMemberAsync(laundryId, account.Id, role);
+
+    public async Task AddMemberAsync(Guid laundryId, Guid accountId, LaundryRole role)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<LaundriesDbContext>();
         var laundry = await context.Laundries.Include(l => l.Memberships).SingleAsync(l => l.Id == new LaundryId(laundryId));
-        Assert.True(laundry.AddMember(new AccountId(account.Id), role, DateTimeOffset.UtcNow).IsSuccess);
+        Assert.True(laundry.AddMember(new AccountId(accountId), role, DateTimeOffset.UtcNow).IsSuccess);
         await context.SaveChangesAsync();
     }
 
@@ -165,17 +167,21 @@ internal sealed class LaundriesApiHost : IAsyncDisposable
         return body;
     }
 
-    internal sealed class Caller(LaundriesApiHost host, Guid id, string token)
+    internal sealed class Caller(LaundriesApiHost host, Guid id, string token, string email)
     {
         public Guid Id => id;
 
         public string Token => token;
+
+        public string Email => email;
 
         public Task<HttpResponseMessage> GetAsync(string path) => host.SendAsync(HttpMethod.Get, path, token, null);
 
         public Task<HttpResponseMessage> PostAsync(string path, object body) => host.SendAsync(HttpMethod.Post, path, token, body);
 
         public Task<HttpResponseMessage> PatchAsync(string path, object body) => host.SendAsync(HttpMethod.Patch, path, token, body);
+
+        public Task<HttpResponseMessage> DeleteAsync(string path) => host.SendAsync(HttpMethod.Delete, path, token, null);
 
         // Creates a laundry and returns its id.
         public async Task<Guid> CreateLaundryAsync(string name = "Campus Laundry", string visibility = "public")

@@ -246,16 +246,59 @@ public class LaundrySettingsTests
     }
 
     [Fact]
-    public void UpdateSettings_DoesNotChangeTheVersionTheMembersOrTheCreationTime()
+    public void UpdateSettings_RaisesTheVersionOnceAndKeepsTheMembersAndTheCreationTime()
     {
         var laundry = NewLaundryWithMembers();
         var members = laundry.Memberships.Select(m => (m.AccountId, m.Role)).ToList();
 
         laundry.UpdateSettings("New name", "Gdansk", "UTC", "EUR", Opens, Closes, Visibility.Private);
 
-        Assert.Equal(1, laundry.Version);
+        Assert.Equal(2, laundry.Version);
         Assert.Equal(Now, laundry.CreatedAt);
         Assert.Equal(members, laundry.Memberships.Select(m => (m.AccountId, m.Role)).ToList());
+    }
+
+    [Theory]
+    [InlineData("Other name", "Warsaw", "Europe/Warsaw", "PLN", 8, 22, Visibility.Public)]
+    [InlineData("Campus Laundry", "Krakow", "Europe/Warsaw", "PLN", 8, 22, Visibility.Public)]
+    [InlineData("Campus Laundry", "Warsaw", "UTC", "PLN", 8, 22, Visibility.Public)]
+    [InlineData("Campus Laundry", "Warsaw", "Europe/Warsaw", "EUR", 8, 22, Visibility.Public)]
+    [InlineData("Campus Laundry", "Warsaw", "Europe/Warsaw", "PLN", 9, 22, Visibility.Public)]
+    [InlineData("Campus Laundry", "Warsaw", "Europe/Warsaw", "PLN", 8, 21, Visibility.Public)]
+    [InlineData("Campus Laundry", "Warsaw", "Europe/Warsaw", "PLN", 8, 22, Visibility.Private)]
+    public void UpdateSettings_ChangingAnyOneValue_RaisesTheVersionByOne(
+        string name, string city, string timeZone, string currency, int opens, int closes, Visibility visibility)
+    {
+        var laundry = NewLaundry();
+
+        var result = laundry.UpdateSettings(name, city, timeZone, currency, new TimeOnly(opens, 0), new TimeOnly(closes, 0), visibility);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(2, laundry.Version);
+    }
+
+    [Theory]
+    [InlineData("Campus Laundry", "pln")]
+    [InlineData("  Campus Laundry  ", "PLN")]
+    public void UpdateSettings_WithTheSameValues_LeavesTheVersionAlone(string name, string currency)
+    {
+        var laundry = NewLaundry();
+
+        var result = laundry.UpdateSettings(name, "Warsaw", "Europe/Warsaw", currency, Opens, Closes, Visibility.Public);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, laundry.Version);
+    }
+
+    [Fact]
+    public void UpdateSettings_ThatIsRefused_LeavesTheVersionAlone()
+    {
+        var laundry = NewLaundry();
+
+        var result = laundry.UpdateSettings("", "Warsaw", "Europe/Warsaw", "PLN", Opens, Closes, Visibility.Public);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(1, laundry.Version);
     }
 
     [Theory]

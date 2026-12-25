@@ -25,6 +25,15 @@ public static class LaundryFormats
         _ => LaundryErrors.VisibilityInvalid,
     };
 
+    // Only the three words, in any letter case. A number is not a role.
+    public static Result<LaundryRole> ParseRole(string? text) => text?.ToLowerInvariant() switch
+    {
+        "resident" => LaundryRole.Resident,
+        "technician" => LaundryRole.Technician,
+        "admin" => LaundryRole.Admin,
+        _ => LaundryErrors.RoleInvalid,
+    };
+
     public static string Format(Visibility visibility) => visibility.ToString().ToLowerInvariant();
 
     public static string Format(LaundryRole role) => role.ToString().ToLowerInvariant();
