@@ -1,0 +1,15 @@
+using Laundry.Laundries.Domain;
+
+namespace Laundry.Laundries.Application;
+
+// The read side. It reads straight from the database and loads no aggregate.
+public interface ILaundryQueries
+{
+    // The laundry with the role of the caller in it, or null when there is no such laundry.
+    // It does not check visibility: that is the job of the handler.
+    Task<LaundryView?> FindAsync(LaundryId id, AccountId caller, CancellationToken cancellationToken);
+
+    // The laundries the caller is a member of, ordered by laundry id, the ones after afterLaundryId.
+    Task<IReadOnlyList<MyLaundryView>> ListMineAsync(
+        AccountId caller, Guid? afterLaundryId, int limit, CancellationToken cancellationToken);
+}

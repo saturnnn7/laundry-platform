@@ -1,4 +1,5 @@
 using Laundry.BuildingBlocks.Api;
+using Laundry.Laundries.Application;
 using Laundry.Laundries.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,10 @@ public static class LaundriesModule
     public static IServiceCollection AddLaundriesModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddLaundriesInfrastructure(configuration);
+        services.AddScoped<CreateLaundryHandler>();
+        services.AddScoped<GetLaundryHandler>();
+        services.AddScoped<UpdateLaundryHandler>();
+        services.AddScoped<ListMyLaundriesHandler>();
         services.AddEndpoints(typeof(LaundriesModule).Assembly);
         return services;
     }

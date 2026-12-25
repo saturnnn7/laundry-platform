@@ -1,0 +1,70 @@
+using Laundry.Laundries.Application;
+using Laundry.Laundries.Domain;
+using Laundry.Laundries.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Laundry.Laundries.Infrastructure.Laundries;
+
+// The read side: it projects straight from the tables and loads no aggregate.
+internal sealed class LaundryQueries(LaundriesDbContext context) : ILaundryQueries
+{
+    public async Task<LaundryView?> FindAsync(LaundryId id, AccountId caller, CancellationToken cancellationToken)
+    {
+        var row = await context.Laundries
+            .AsNoTracking()
+            .Where(l => l.Id == id)
+            .Select(l => new
+            {
+                l.Id,
+                l.Name,
+                l.City,
+                l.TimeZoneId,
+                l.Currency,
+                l.OpensAt,
+                l.ClosesAt,
+                l.Visibility,
+                l.CreatedAt,
+                Role = context.Memberships
+                    .Where(m => m.LaundryId == l.Id && m.AccountId == caller)
+                    .Select(m => (LaundryRole?)m.Role)
+                    .FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return row is null
+            ? null
+            : new LaundryView(
+                row.Id.Value,
+                row.Name,
+                row.City,
+                row.TimeZoneId,
+                row.Currency,
+                row.OpensAt,
+                row.ClosesAt,
+                row.Visibility,
+                row.CreatedAt,
+                row.Role);
+    }
+
+    public async Task<IReadOnlyList<MyLaundryView>> ListMineAsync(
+        AccountId caller, Guid? afterLaundryId, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        // The id is a converted type with no ordering operators, so the cursor test is plain SQL.
+        // Both the test and the ORDER BY compare uuid values in the database.
+        var memberships = afterLaundryId is { } after
+            ? context.Memberships.FromSql($"SELECT * FROM laundries.memberships WHERE \"LaundryId\" > {after}")
+            : context.Memberships;
+
+        var rows = await memberships
+            .AsNoTracking()
+            .Where(m => m.AccountId == caller)
+            .Join(context.Laundries, m => m.LaundryId, l => l.Id, (m, l) => new { l.Id, l.Name, l.City, l.Visibility, m.Role })
+            .OrderBy(r => r.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new MyLaundryView(r.Id.Value, r.Name, r.City, r.Visibility, r.Role)).ToList();
+    }
+}
