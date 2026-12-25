@@ -11,6 +11,14 @@ namespace Laundry.Tests.Laundries.Infrastructure;
 [Collection(PostgresCollection.Name)]
 public class LaundriesDatabaseTests(PostgresFixture postgres)
 {
+    private static readonly string[] ExpectedTables =
+    [
+        "laundries.__EFMigrationsHistory",
+        "laundries.invites",
+        "laundries.laundries",
+        "laundries.memberships",
+    ];
+
     private static ServiceProvider BuildProvider(string connectionString)
     {
         var services = new ServiceCollection();
@@ -28,8 +36,23 @@ public class LaundriesDatabaseTests(PostgresFixture postgres)
         await scope.ServiceProvider.GetRequiredService<LaundriesDbContext>().Database.MigrateAsync();
     }
 
+    private static async Task<List<string>> QueryStringsAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var values = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            values.Add(reader.GetString(0));
+        }
+
+        return values;
+    }
+
     [Fact]
-    public async Task Migrate_OnEmptyDatabase_CreatesTheLaundriesSchemaWithOnlyItsHistoryTable()
+    public async Task Migrate_OnEmptyDatabase_CreatesTheLaundriesSchemaWithItsThreeTablesAndHistoryTable()
     {
         var connectionString = await postgres.CreateDatabaseAsync();
         await using var provider = BuildProvider(connectionString);
@@ -37,13 +60,13 @@ public class LaundriesDatabaseTests(PostgresFixture postgres)
         await MigrateAsync(provider);
 
         var tables = await PostgresFixture.ListTablesAsync(connectionString);
-        Assert.Equal(["laundries.__EFMigrationsHistory"], tables);
+        Assert.Equal(ExpectedTables.Order(StringComparer.Ordinal), tables.Order(StringComparer.Ordinal));
 
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("SELECT \"MigrationId\" FROM laundries.\"__EFMigrationsHistory\"", connection);
-        var migrationId = Assert.IsType<string>(await command.ExecuteScalarAsync());
-        Assert.EndsWith("_InitialLaundries", migrationId, StringComparison.Ordinal);
+        var migrations = await QueryStringsAsync(
+            connectionString, "SELECT \"MigrationId\" FROM laundries.\"__EFMigrationsHistory\" ORDER BY \"MigrationId\"");
+        Assert.Equal(2, migrations.Count);
+        Assert.EndsWith("_InitialLaundries", migrations[0], StringComparison.Ordinal);
+        Assert.EndsWith("_AddLaundriesTables", migrations[1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -55,7 +78,41 @@ public class LaundriesDatabaseTests(PostgresFixture postgres)
         await MigrateAsync(provider);
         await MigrateAsync(provider);
 
-        Assert.Equal(["laundries.__EFMigrationsHistory"], await PostgresFixture.ListTablesAsync(connectionString));
+        Assert.Equal(
+            ExpectedTables.Order(StringComparer.Ordinal),
+            (await PostgresFixture.ListTablesAsync(connectionString)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Migrate_CreatesTheKeysAndTheIndexes()
+    {
+        var connectionString = await postgres.CreateDatabaseAsync();
+        await using var provider = BuildProvider(connectionString);
+        await MigrateAsync(provider);
+
+        var indexes = await QueryStringsAsync(
+            connectionString,
+            "SELECT tablename || ': ' || indexdef FROM pg_indexes WHERE schemaname = 'laundries' AND tablename <> '__EFMigrationsHistory' ORDER BY 1");
+
+        Assert.Contains(indexes, d => d.StartsWith("laundries:", StringComparison.Ordinal) && d.Contains("UNIQUE", StringComparison.Ordinal) && d.Contains("(\"Id\")", StringComparison.Ordinal));
+        Assert.Contains(indexes, d => d.StartsWith("memberships:", StringComparison.Ordinal) && d.Contains("UNIQUE", StringComparison.Ordinal) && d.Contains("(\"LaundryId\", \"AccountId\")", StringComparison.Ordinal));
+        Assert.Contains(indexes, d => d.StartsWith("memberships:", StringComparison.Ordinal) && !d.Contains("UNIQUE", StringComparison.Ordinal) && d.Contains("(\"AccountId\")", StringComparison.Ordinal));
+        Assert.Contains(indexes, d => d.StartsWith("invites:", StringComparison.Ordinal) && d.Contains("UNIQUE", StringComparison.Ordinal) && d.Contains("(\"CodeHash\")", StringComparison.Ordinal));
+        Assert.Contains(indexes, d => d.StartsWith("invites:", StringComparison.Ordinal) && !d.Contains("UNIQUE", StringComparison.Ordinal) && d.Contains("(\"LaundryId\")", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Migrate_ForeignKeysStayInsideTheLaundriesSchema()
+    {
+        var connectionString = await postgres.CreateDatabaseAsync();
+        await using var provider = BuildProvider(connectionString);
+        await MigrateAsync(provider);
+
+        var foreignKeys = await QueryStringsAsync(
+            connectionString,
+            "SELECT conrelid::regclass::text || ' -> ' || confrelid::regclass::text FROM pg_constraint WHERE contype = 'f' AND connamespace = 'laundries'::regnamespace ORDER BY 1");
+
+        Assert.Equal(["laundries.invites -> laundries.laundries", "laundries.memberships -> laundries.laundries"], foreignKeys);
     }
 
     [Fact]
