@@ -68,6 +68,46 @@ internal sealed class LaundryQueries(LaundriesDbContext context) : ILaundryQueri
         return rows.Select(r => new MyLaundryView(r.Id.Value, r.Name, r.City, r.Visibility, r.Role)).ToList();
     }
 
+    public async Task<IReadOnlyList<PublicLaundryView>> ListPublicAsync(
+        string? name, string? city, Guid? afterLaundryId, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        // As in the other lists: the cursor test on a converted id is plain SQL.
+        var laundries = afterLaundryId is { } after
+            ? context.Laundries.FromSql($"SELECT * FROM laundries.laundries WHERE \"Id\" > {after}")
+            : context.Laundries;
+
+        var query = laundries.AsNoTracking().Where(l => l.Visibility == Visibility.Public);
+        if (name is not null)
+        {
+            var pattern = ContainsPattern(name);
+            query = query.Where(l => EF.Functions.ILike(l.Name, pattern, LikeEscape));
+        }
+
+        if (city is not null)
+        {
+            var pattern = ContainsPattern(city);
+            query = query.Where(l => EF.Functions.ILike(l.City, pattern, LikeEscape));
+        }
+
+        var rows = await query
+            .OrderBy(l => l.Id)
+            .Take(limit)
+            .Select(l => new { l.Id, l.Name, l.City, l.TimeZoneId, l.Currency, l.OpensAt, l.ClosesAt })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(r => new PublicLaundryView(r.Id.Value, r.Name, r.City, r.TimeZoneId, r.Currency, r.OpensAt, r.ClosesAt))
+            .ToList();
+    }
+
+    private const string LikeEscape = "\\";
+
+    // "%text%" for ILIKE, with the escape character, % and _ of the text made literal.
+    private static string ContainsPattern(string text) =>
+        "%" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+
     public async Task<IReadOnlyList<MemberRow>> ListMembersAsync(
         LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken)
     {

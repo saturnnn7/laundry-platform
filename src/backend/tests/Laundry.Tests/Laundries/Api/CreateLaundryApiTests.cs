@@ -12,6 +12,7 @@ public class CreateLaundryApiTests(PostgresFixture postgres)
 
     [Theory]
     [InlineData("POST", Laundries)]
+    [InlineData("GET", Laundries)]
     [InlineData("GET", Laundries + "/mine")]
     [InlineData("GET", Laundries + "/0f1e2d3c-4b5a-4968-8777-665544332211")]
     [InlineData("PATCH", Laundries + "/0f1e2d3c-4b5a-4968-8777-665544332211")]
@@ -155,6 +156,28 @@ public class CreateLaundryApiTests(PostgresFixture postgres)
         var response = await anna.PostAsync(Laundries, Body(("opensAt", opensAt), ("closesAt", closesAt)));
 
         await AssertProblemAsync(response, HttpStatusCode.BadRequest, "laundry-hours-invalid");
+    }
+
+    [Theory]
+    [InlineData("name", "A\0B")]
+    [InlineData("name", "\0")]
+    [InlineData("name", "Campus\tLaundry")]
+    [InlineData("name", "Campus\nLaundry")]
+    [InlineData("name", "Campus\u007fLaundry")]
+    [InlineData("city", "War\0saw")]
+    [InlineData("city", "\0")]
+    [InlineData("city", "War\rsaw")]
+    [InlineData("city", "War\u0085saw")]
+    public async Task Create_WithAControlCharacter_Answers400_NotServerError(string field, string value)
+    {
+        await using var host = await LaundriesApiHost.CreateAsync(postgres);
+        var anna = await host.NewCallerAsync("anna");
+
+        var response = await anna.PostAsync(Laundries, Body((field, value)));
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, field == "name" ? "laundry-name-invalid" : "laundry-city-invalid");
+        var mine = await JsonOf(await anna.GetAsync(Laundries + "/mine"));
+        Assert.Empty(mine.GetProperty("items").EnumerateArray());
     }
 
     [Theory]

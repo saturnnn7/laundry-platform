@@ -49,6 +49,16 @@ public class LaundryHandlerTests
             return Task.FromResult(mine ?? []);
         }
 
+        public (string? Name, string? City, Guid? After, int Limit)? PublicCall { get; private set; }
+
+        public IReadOnlyList<PublicLaundryView> PublicRows { get; init; } = [];
+
+        public Task<IReadOnlyList<PublicLaundryView>> ListPublicAsync(string? name, string? city, Guid? afterLaundryId, int limit, CancellationToken cancellationToken)
+        {
+            PublicCall = (name, city, afterLaundryId, limit);
+            return Task.FromResult(PublicRows);
+        }
+
         public Task<IReadOnlyList<MemberRow>> ListMembersAsync(LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<MemberRow>>([]);
 
@@ -231,5 +241,107 @@ public class LaundryHandlerTests
         Assert.Equal(51, queries.RequestedLimit);
         Assert.Equal("invalid-limit", badLimit.Error.Code);
         Assert.Equal("invalid-cursor", badCursor.Error.Code);
+    }
+
+    // ---- the catalog
+
+    private static PublicLaundryView PublicRow(int number) =>
+        new(Guid.Parse($"00000000-0000-0000-0000-{number:D12}"), $"Laundry {number}", "Warsaw", "Europe/Warsaw", "PLN", new TimeOnly(8, 0), new TimeOnly(22, 0));
+
+    private static Task<Result<PublicLaundriesPage>> Catalog(FakeQueries queries, string? name = null, string? city = null, string? cursor = null, int? limit = null) =>
+        new ListPublicLaundriesHandler(queries).HandleAsync(new ListPublicLaundriesQuery(name, city, cursor, limit), CancellationToken.None);
+
+    [Fact]
+    public async Task Catalog_AsksForOneMoreThanTheLimit_AndGivesACursorOnlyWhenThereIsAnotherPage()
+    {
+        var rows = Enumerable.Range(1, 4).Select(PublicRow).ToList();
+
+        var queries = new FakeQueries { PublicRows = rows };
+        var page = (await Catalog(queries, limit: 3)).Value;
+        var last = (await Catalog(new FakeQueries { PublicRows = rows }, limit: 4)).Value;
+
+        Assert.Equal(4, queries.PublicCall!.Value.Limit);
+        Assert.Equal(3, page.Items.Count);
+        Assert.Equal(GuidCursor.Encode(rows[2].Id), page.NextCursor);
+        Assert.Equal(4, last.Items.Count);
+        Assert.Null(last.NextCursor);
+    }
+
+    [Fact]
+    public async Task Catalog_PassesTheDecodedCursorAndTheDefaultLimitOn()
+    {
+        var after = Guid.Parse("0f1e2d3c-4b5a-4968-8777-665544332211");
+        var queries = new FakeQueries();
+
+        var result = await Catalog(queries, cursor: GuidCursor.Encode(after));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(after, queries.PublicCall!.Value.After);
+        Assert.Equal(51, queries.PublicCall.Value.Limit);
+    }
+
+    [Theory]
+    [InlineData(null, null, null, null)]
+    [InlineData("", "   ", null, null)]
+    [InlineData("\t \n", " ", null, null)]
+    [InlineData("  Campus ", "Warsaw", "Campus", "Warsaw")]
+    [InlineData("50%_\\", null, "50%_\\", null)]
+    public async Task Catalog_TrimsTheFilters_AndABlankOneMeansNoFilter(string? name, string? city, string? expectedName, string? expectedCity)
+    {
+        var queries = new FakeQueries();
+
+        var result = await Catalog(queries, name, city);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedName, queries.PublicCall!.Value.Name);
+        Assert.Equal(expectedCity, queries.PublicCall.Value.City);
+    }
+
+    [Fact]
+    public async Task Catalog_AFilterOf100Characters_IsAccepted_AndOf101IsRefused()
+    {
+        var queries = new FakeQueries();
+
+        var ok = await Catalog(queries, name: new string('a', 100), city: " " + new string('b', 100) + " ");
+        var longName = await Catalog(new FakeQueries(), name: new string('a', 101));
+        var longCity = await Catalog(new FakeQueries(), city: new string('b', 101));
+
+        Assert.True(ok.IsSuccess);
+        Assert.Equal("invalid-filter", longName.Error.Code);
+        Assert.Equal("invalid-filter", longCity.Error.Code);
+        Assert.Equal(ErrorType.Validation, longName.Error.Type);
+    }
+
+    [Theory]
+    [InlineData("A\0B")]
+    [InlineData("A\tB")]
+    [InlineData("A\nB")]
+    [InlineData("A\u007fB")]
+    [InlineData("A\u0085B")]
+    public async Task Catalog_AControlCharacterInAFilter_IsRefused_BeforeAskingTheDatabase(string text)
+    {
+        var byName = new FakeQueries();
+        var byCity = new FakeQueries();
+
+        var name = await Catalog(byName, name: text);
+        var city = await Catalog(byCity, city: text);
+
+        Assert.Equal("invalid-filter", name.Error.Code);
+        Assert.Equal("invalid-filter", city.Error.Code);
+        Assert.Null(byName.PublicCall);
+        Assert.Null(byCity.PublicCall);
+    }
+
+    [Fact]
+    public async Task Catalog_BadLimitAndBadCursor_AreRefused_BeforeAskingTheDatabase()
+    {
+        var queries = new FakeQueries();
+
+        var badLimit = await Catalog(queries, limit: 101);
+        var badCursor = await Catalog(queries, cursor: "nope");
+
+        Assert.Equal("invalid-limit", badLimit.Error.Code);
+        Assert.Equal("invalid-cursor", badCursor.Error.Code);
+        Assert.Null(queries.PublicCall);
     }
 }

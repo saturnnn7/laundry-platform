@@ -89,6 +89,28 @@ public class LaundrySettingsTests
     public void Create_WithAnEmptyCity_IsRejected(string? city) =>
         AssertError(TryCreate(city: city), "laundry-city-invalid", ErrorType.Validation);
 
+    [Theory]
+    [InlineData("A\0B")]
+    [InlineData("A\tB")]
+    [InlineData("A\nB")]
+    [InlineData("A\u007fB")]
+    [InlineData("A\u0085B")]
+    public void Create_WithAControlCharacterInside_IsRejected(string text)
+    {
+        AssertError(TryCreate(name: text), "laundry-name-invalid", ErrorType.Validation);
+        AssertError(TryCreate(city: text), "laundry-city-invalid", ErrorType.Validation);
+    }
+
+    [Fact]
+    public void Create_ControlWhitespaceAtTheEnds_IsTrimmedAway()
+    {
+        var result = TryCreate(name: "\tCampus\n", city: "\nWarsaw\t");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Campus", result.Value.Name);
+        Assert.Equal("Warsaw", result.Value.City);
+    }
+
     [Fact]
     public void Create_City_AcceptsExactlyTheLimit()
     {

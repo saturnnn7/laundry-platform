@@ -49,6 +49,21 @@ internal sealed record MyLaundryResponse(Guid Id, string Name, string City, stri
         LaundryFormats.Format(view.Role));
 }
 
+internal sealed record PublicLaundryResponse(
+    Guid Id, string Name, string City, string TimeZone, string Currency, string OpensAt, string ClosesAt)
+{
+    public static PublicLaundryResponse From(PublicLaundryView view) => new(
+        view.Id,
+        view.Name,
+        view.City,
+        view.TimeZoneId,
+        view.Currency,
+        LaundryFormats.FormatTime(view.OpensAt),
+        LaundryFormats.FormatTime(view.ClosesAt));
+}
+
+internal sealed record PublicLaundriesResponse(IReadOnlyList<PublicLaundryResponse> Items, string? NextCursor);
+
 internal sealed record MyLaundriesResponse(IReadOnlyList<MyLaundryResponse> Items, string? NextCursor);
 
 internal sealed record MemberRoleRequest(string? Role);
