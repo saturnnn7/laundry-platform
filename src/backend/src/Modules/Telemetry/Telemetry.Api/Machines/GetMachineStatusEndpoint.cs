@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Laundry.BuildingBlocks.Api;
 using Laundry.Telemetry.Api.Http;
 using Laundry.Telemetry.Application.Machines;
@@ -9,8 +10,8 @@ namespace Laundry.Telemetry.Api.Machines;
 
 internal sealed class GetMachineStatusEndpoint : IEndpoint
 {
-    // Any signed-in user may call it (the fallback policy of the Host).
-    // Per-laundry authorization arrives with the Laundries module.
+    // A signed-in account may read a machine of a Public laundry, or of a Private laundry it is a
+    // member of. Any other case answers 404, the same as for a machine that does not exist.
     public void Map(IEndpointRouteBuilder routes) =>
         routes.MapGet("/machines/{machineId:guid}", HandleAsync)
             .WithName("GetMachineStatus")
@@ -23,10 +24,16 @@ internal sealed class GetMachineStatusEndpoint : IEndpoint
 
     private static async Task<IResult> HandleAsync(
         Guid machineId,
+        ClaimsPrincipal user,
         GetMachineStatusHandler handler,
         CancellationToken cancellationToken)
     {
-        var result = await handler.HandleAsync(new GetMachineStatusQuery(machineId), cancellationToken);
+        if (!user.TryGetAccountId(out var caller))
+        {
+            return Results.Challenge();
+        }
+
+        var result = await handler.HandleAsync(new GetMachineStatusQuery(caller, machineId), cancellationToken);
         return result.IsFailure ? result.Error.ToProblem() : Results.Ok(MachineResponse.From(result.Value));
     }
 }
