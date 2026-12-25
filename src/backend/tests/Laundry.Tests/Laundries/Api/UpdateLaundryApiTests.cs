@@ -14,6 +14,27 @@ public class UpdateLaundryApiTests(PostgresFixture postgres)
     // Values that would fail validation, to prove that the checks of access come first.
     private static readonly Dictionary<string, object?> InvalidValues = Patch(("name", ""), ("timeZone", "nowhere"), ("opensAt", "99:99"));
 
+    [Theory]
+    [InlineData("name", "A\0B")]
+    [InlineData("name", "\0")]
+    [InlineData("name", "Campus\tLaundry")]
+    [InlineData("city", "War\0saw")]
+    [InlineData("city", "\0")]
+    [InlineData("city", "War\nsaw")]
+    public async Task Update_WithAControlCharacter_Answers400_AndChangesNothing(string field, string value)
+    {
+        await using var host = await LaundriesApiHost.CreateAsync(postgres);
+        var anna = await host.NewCallerAsync("anna");
+        var id = await anna.CreateLaundryAsync();
+
+        var response = await anna.PatchAsync($"{Laundries}/{id}", Patch((field, value)));
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, field == "name" ? "laundry-name-invalid" : "laundry-city-invalid");
+        var json = await JsonOf(await anna.GetAsync($"{Laundries}/{id}"));
+        Assert.Equal("Campus Laundry", json.GetProperty("name").GetString());
+        Assert.Equal("Warsaw", json.GetProperty("city").GetString());
+    }
+
     [Fact]
     public async Task Update_AnUnknownId_Answers404()
     {

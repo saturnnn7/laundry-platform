@@ -518,6 +518,7 @@ A laundry has a name, a city, a time zone, a currency, opening hours and a visib
 
 | Method | Path | Purpose | Auth |
 |---|---|---|---|
+| GET | `/api/v1/laundries` | The catalog: list the Public laundries, with optional filters by name and city | token required |
 | POST | `/api/v1/laundries` | Create a laundry; the caller becomes its Admin | token and a confirmed email |
 | GET | `/api/v1/laundries/mine` | List the laundries the caller is a member of | token required |
 | GET | `/api/v1/laundries/{id}` | Read one laundry with the role of the caller | token required |
@@ -540,8 +541,8 @@ Returned by create, read and update.
 | Field | Type | Notes |
 |---|---|---|
 | `id` | GUID | |
-| `name` | text | 1 to 100 characters after trimming |
-| `city` | text | 1 to 100 characters after trimming |
+| `name` | text | 1 to 100 characters after trimming, no control characters |
+| `city` | text | 1 to 100 characters after trimming, no control characters |
 | `timeZone` | text | An IANA zone id, for example `Europe/Warsaw` |
 | `currency` | text | Three capital letters, for example `PLN` |
 | `opensAt` | text | `HH:mm`, 24 hours |
@@ -562,7 +563,7 @@ Returned by create, read and update.
 | `closesAt` | text, `HH:mm` | required | optional |
 | `visibility` | `public` or `private` (any letter case) | required | optional |
 
-`name` and `city` are trimmed. `currency` is stored in capital letters. On update a field that is left out, or sent as `null`, keeps its value. The result is then checked as a whole, so changing `opensAt` alone is refused if the new time is not before the stored `closesAt`. A body of `{}` changes nothing and answers 200. Names are written in `camelCase`.
+`name` and `city` are trimmed. After trimming they must not contain a control character (a zero character, a tab, a line break and the like). `currency` is stored in capital letters. On update a field that is left out, or sent as `null`, keeps its value. The result is then checked as a whole, so changing `opensAt` alone is refused if the new time is not before the stored `closesAt`. A body of `{}` changes nothing and answers 200. Names are written in `camelCase`.
 
 ### POST /api/v1/laundries
 
@@ -570,8 +571,8 @@ Creates a laundry. Success: 201 with the laundry object and the header `Location
 
 | Status | `type` | When |
 |---|---|---|
-| 400 | `laundry-name-invalid` | Empty (after trimming) or longer than 100 characters |
-| 400 | `laundry-city-invalid` | Empty (after trimming) or longer than 100 characters |
+| 400 | `laundry-name-invalid` | Empty (after trimming), longer than 100 characters, or contains a control character |
+| 400 | `laundry-city-invalid` | Empty (after trimming), longer than 100 characters, or contains a control character |
 | 400 | `laundry-time-zone-invalid` | Not an IANA zone id known to the server |
 | 400 | `laundry-currency-invalid` | Not three letters |
 | 400 | `laundry-time-format-invalid` | `opensAt` or `closesAt` is empty, missing or not `HH:mm` |
@@ -598,6 +599,58 @@ Location: /api/v1/laundries/0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55
 ```
 
 The hours have whole minutes because `HH:mm` cannot carry seconds. So the domain slug `laundry-hours-not-whole-minutes` cannot be reached through the API.
+
+### GET /api/v1/laundries
+
+The catalog. Lists the `public` laundries, ordered by laundry `id`. Any signed-in account can call it; a confirmed email is not needed. A `private` laundry is never listed, not even for its own members. Nothing about members is returned, and there is no role.
+
+Query parameters:
+
+| Parameter | Rule |
+|---|---|
+| `name` | Optional. Matches a part of the laundry name, ignoring letter case |
+| `city` | Optional. Matches a part of the city, ignoring letter case |
+| `limit` | Whole number from 1 to 100. Default 50 |
+| `cursor` | The `nextCursor` of the previous page. Leave it out for the first page. Treat it as opaque text |
+
+How the filters work:
+
+- Both filters together mean AND: a laundry is listed only when its name matches `name` and its city matches `city`.
+- A filter is trimmed first. A blank filter (empty, or only spaces) means no filter.
+- A filter is plain text. The characters `%`, `_` and backslash match only themselves. They are not wildcards.
+- After trimming, a filter longer than 100 characters, or one that contains a control character, gives 400 `invalid-filter`.
+- The match runs in the database (`ILIKE`), so PostgreSQL folds the letter case: a city saved with capital Polish letters is found by its lower-case form. How letters that are not ASCII are folded depends on the locale of the database; the official PostgreSQL image uses `en_US.utf8`.
+
+Success: 200 with `application/json`.
+
+| Field | Type |
+|---|---|
+| `items` | list of items |
+| `nextCursor` | text, or `null` on the last page |
+
+Each item has `id`, `name`, `city`, `timeZone`, `currency`, `opensAt` and `closesAt`, written as in the laundry object. A catalog with nothing to show is 200 with an empty list. Pages work as in `GET /api/v1/laundries/mine`: the cursor holds the id of the last item, and a page that ends exactly at the last laundry has no cursor.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invalid-limit` | `limit` is below 1 or above 100 |
+| 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
+| 400 | `invalid-filter` | `name` or `city` is longer than 100 characters or has a control character |
+| 400 | `bad-request` | `limit` is not a number |
+| 401 | `unauthorized` | No valid token |
+
+When several values are wrong, the answer names the first in this order: `limit`, `cursor`, `name`, `city`.
+
+To read the machines of a laundry from the catalog, take its `id` and call `GET /api/v1/locations/{id}/machines` (see Machines).
+
+Example:
+
+```
+GET /api/v1/laundries?city=warsaw&limit=20
+
+200 OK
+
+{ "items": [ { "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "name": "Campus Laundry", "city": "Warsaw", "timeZone": "Europe/Warsaw", "currency": "PLN", "opensAt": "08:00", "closesAt": "22:00" } ], "nextCursor": null }
+```
 
 ### GET /api/v1/laundries/{id}
 

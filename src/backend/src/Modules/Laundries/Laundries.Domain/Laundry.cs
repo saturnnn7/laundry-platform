@@ -220,13 +220,13 @@ public sealed class Laundry
         Visibility visibility)
     {
         var trimmedName = name?.Trim();
-        if (string.IsNullOrEmpty(trimmedName) || trimmedName.Length > NameMaxLength)
+        if (string.IsNullOrEmpty(trimmedName) || trimmedName.Length > NameMaxLength || trimmedName.Any(char.IsControl))
         {
             return LaundryErrors.NameInvalid;
         }
 
         var trimmedCity = city?.Trim();
-        if (string.IsNullOrEmpty(trimmedCity) || trimmedCity.Length > CityMaxLength)
+        if (string.IsNullOrEmpty(trimmedCity) || trimmedCity.Length > CityMaxLength || trimmedCity.Any(char.IsControl))
         {
             return LaundryErrors.CityInvalid;
         }

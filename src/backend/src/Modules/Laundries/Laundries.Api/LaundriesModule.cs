@@ -15,6 +15,7 @@ public static class LaundriesModule
         services.AddScoped<GetLaundryHandler>();
         services.AddScoped<UpdateLaundryHandler>();
         services.AddScoped<ListMyLaundriesHandler>();
+        services.AddScoped<ListPublicLaundriesHandler>();
         services.AddScoped<ListMembersHandler>();
         services.AddScoped<ChangeMemberRoleHandler>();
         services.AddScoped<RemoveMemberHandler>();

@@ -23,6 +23,9 @@ public static class LaundryRequestErrors
     public static readonly Error InviteCodeRequired =
         Error.Validation("invite-code-required", "The invite code is required.");
 
+    public static readonly Error InvalidFilter =
+        Error.Validation("invalid-filter", "A filter must be at most 100 characters and must not contain control characters.");
+
     public static readonly Error TimeFormatInvalid =
         Error.Validation("laundry-time-format-invalid", "A time must be written as HH:mm, for example 08:30.");
 }

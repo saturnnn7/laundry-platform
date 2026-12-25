@@ -170,7 +170,28 @@ The Laundries module owns the laundries, their members and their invites (schema
 - The use counter of an invite is one conditional statement in the database, in the same transaction as the new
   membership, so ten people joining at once with an invite of three uses give exactly three members.
 - Other modules ask the Laundries module through `Laundry.Laundries.Contracts.ILaundryLookup`: the role of an account
-  in a laundry, and whether a laundry exists and is Public. No module uses it yet.
+  in a laundry, and whether a laundry exists and is Public. The machine routes of Telemetry use it (see Machine access).
+- Any signed-in account finds Public laundries in the catalog, `GET /api/v1/laundries` (see Catalog below).
+
+### Catalog
+
+`GET /api/v1/laundries` lists the Public laundries: `id`, `name`, `city`, `timeZone`, `currency`, `opensAt` and
+`closesAt`, ordered by laundry id, 50 per page by default (1 to 100) with the same opaque cursor as the other lists. It
+needs a login only, not a confirmed email (D-34). A Private laundry is never listed, also not for its own members, and
+the items carry no member data and no role.
+
+The optional filters `name` and `city` match a part of the text, ignoring letter case, and both must match. A filter
+is trimmed, and a blank one means no filter. The text is a plain text, not a pattern: the characters `%`, `_` and
+backslash match only themselves. The query builds the pattern with those three characters escaped with a backslash
+and sends it to PostgreSQL as `ILIKE ... ESCAPE '\'` in a parameter, so the filtering runs in the database and no
+user text becomes SQL. A filter over 100 characters, or one with a control character, answers 400 `invalid-filter`.
+
+`ILIKE` folds the case with the locale of the database, so a city with Polish capital letters is found by its
+lower-case form on the official `postgres:17` image (`en_US.utf8`). There is no index for the filters: a catalog of a
+few thousand laundries is read with a scan, which is enough for the sizes in the project description.
+
+A name or a city cannot contain a control character (400 `laundry-name-invalid` or `laundry-city-invalid`). A zero
+character used to reach PostgreSQL, which cannot store it, and answered 500.
 
 ### Join limits
 
@@ -207,8 +228,8 @@ database.
   randomness and an invite lives at most 30 days, but whoever reads the database can try codes offline.
 - The time zone check needs ICU and the time zone data of the operating system. Do not
   set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`: a zone such as `Europe/Warsaw` would then be refused.
-- The machine routes check the laundry (see Machine access below). The catalog is not built yet, so a Public laundry is
-  not listed anywhere; its id has to be known.
+- The catalog filters scan the table (no index, no full-text search). Letters that are not ASCII are folded by the locale
+  of the database.
 
 ## Machine access
 

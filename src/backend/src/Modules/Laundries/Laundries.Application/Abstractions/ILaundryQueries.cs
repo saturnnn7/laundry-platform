@@ -13,6 +13,12 @@ public interface ILaundryQueries
     Task<IReadOnlyList<MyLaundryView>> ListMineAsync(
         AccountId caller, Guid? afterLaundryId, int limit, CancellationToken cancellationToken);
 
+    // The Public laundries, ordered by laundry id, the ones after afterLaundryId. A null filter means
+    // no filter. A filter is plain text: it matches a part of the value, ignoring case, and the
+    // characters %, _ and backslash match only themselves. Both filters together mean AND.
+    Task<IReadOnlyList<PublicLaundryView>> ListPublicAsync(
+        string? name, string? city, Guid? afterLaundryId, int limit, CancellationToken cancellationToken);
+
     // The members of one laundry, ordered by account id, the ones after afterAccountId.
     Task<IReadOnlyList<MemberRow>> ListMembersAsync(
         LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken);

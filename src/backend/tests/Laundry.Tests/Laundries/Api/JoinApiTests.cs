@@ -520,6 +520,9 @@ public class JoinApiTests(PostgresFixture postgres)
         public Task<IReadOnlyList<MyLaundryView>> ListMineAsync(AccountId caller, Guid? afterLaundryId, int limit, CancellationToken cancellationToken) =>
             inner.ListMineAsync(caller, afterLaundryId, limit, cancellationToken);
 
+        public Task<IReadOnlyList<PublicLaundryView>> ListPublicAsync(string? name, string? city, Guid? afterLaundryId, int limit, CancellationToken cancellationToken) =>
+            inner.ListPublicAsync(name, city, afterLaundryId, limit, cancellationToken);
+
         public Task<IReadOnlyList<MemberRow>> ListMembersAsync(LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken) =>
             inner.ListMembersAsync(laundryId, afterAccountId, limit, cancellationToken);
 

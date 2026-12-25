@@ -158,6 +158,28 @@ public class MachineAccessApiTests(PostgresFixture postgres)
         await AssertHiddenAsync(member, machine.Id.Value, secret);
     }
 
+    // ---- from the catalog to the machines
+
+    [Fact]
+    public async Task ANonMember_FindsAPublicLaundryInTheCatalogByCity_AndReadsItsMachines()
+    {
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var created = await setup.Owner.PostAsync("/api/v1/laundries", Body(("name", "Harbor Wash"), ("city", "Gdansk"), ("visibility", "public")));
+        var harbor = (await JsonOf(created)).GetProperty("id").GetGuid();
+        await setup.Owner.CreateLaundryAsync("Secret Wash", "private");
+        var machine = await setup.AddMachineAsync(1, harbor);
+
+        var found = await setup.Reader.GetAsync("/api/v1/laundries?city=gdan");
+
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        var item = Assert.Single((await JsonOf(found)).GetProperty("items").EnumerateArray());
+        var location = item.GetProperty("id").GetGuid();
+        Assert.Equal(harbor, location);
+        var list = await setup.Reader.GetAsync($"/api/v1/locations/{location}/machines");
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Equal([machine.Id.Value], (await JsonOf(list)).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("machineId").GetGuid()));
+    }
+
     // ---- a laundry that does not exist
 
     [Fact]

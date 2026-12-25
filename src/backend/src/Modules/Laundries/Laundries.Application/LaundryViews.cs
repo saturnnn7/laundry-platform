@@ -32,6 +32,18 @@ public sealed record LaundryView(
 // One row of the list of the laundries of the caller.
 public sealed record MyLaundryView(Guid Id, string Name, string City, Visibility Visibility, LaundryRole Role);
 
+// One row of the catalog: a Public laundry with its public settings. No member data and no role.
+public sealed record PublicLaundryView(
+    Guid Id,
+    string Name,
+    string City,
+    string TimeZoneId,
+    string Currency,
+    TimeOnly OpensAt,
+    TimeOnly ClosesAt);
+
+public sealed record PublicLaundriesPage(IReadOnlyList<PublicLaundryView> Items, string? NextCursor);
+
 public sealed record MyLaundriesPage(IReadOnlyList<MyLaundryView> Items, string? NextCursor);
 
 // One member of a laundry. Email is null when Identity does not know the account.
