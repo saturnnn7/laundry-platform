@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far the Identity, Machines, Laundries, laundry member, laundry invite and join routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity, Machines (read and manage), Laundries, laundry member, laundry invite and join routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -362,9 +362,9 @@ These rules apply from the first feature route that needs them.
 
 ## Machines
 
-The current state of washers and dryers. Both routes are under `/api/v1` and need a token. They are shown in Swagger under the tag `Machines`.
+The current state of washers and dryers, and the routes that register, rename and delete them. The two read routes come first; the management routes are under "Managing machines" below. All are under `/api/v1`, need a token, and are shown in Swagger under the tag `Machines`.
 
-Who may read: the `locationId` of a machine is the id of its laundry. The laundry whose id equals the `locationId` decides.
+Who may read (the two read routes): the `locationId` of a machine is the id of its laundry. The laundry whose id equals the `locationId` decides.
 
 | The laundry | Who may read |
 |---|---|
@@ -388,7 +388,7 @@ Everyone else gets 404, the same answer as for something that does not exist, so
 | `machineId` | text, a GUID | |
 | `locationId` | text, a GUID | |
 | `deviceId` | text | the device id of the machine (`sim-0001`) |
-| `name` | text | |
+| `name` | text or null | the name of the machine. `null` when it has none |
 | `kind` | text | `washer` or `dryer` |
 | `online` | boolean | `true` while the machine reports. It turns `false` when the device went offline or sent nothing for 30 s (running) or 180 s (idle, finished, fault) |
 | `cycleState` | text | `unknown`, `idle`, `running`, `finished` or `fault`. It is `unknown` whenever `online` is `false` |
@@ -511,6 +511,104 @@ Content-Type: application/json
 ```
 
 The items in this example are shortened; each one has all the fields of the machine object.
+
+### Managing machines
+
+An Admin of a laundry registers, renames and deletes its machines. These routes need a token and are shown in Swagger under the tag `Machines`.
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| POST | `/api/v1/laundries/{laundryId}/machines` | Register a machine in a laundry | 201 with a `Location` header |
+| PATCH | `/api/v1/machines/{machineId}` | Rename a machine | 200 with the machine |
+| DELETE | `/api/v1/machines/{machineId}` | Delete a machine | 204, no body |
+
+The answer of POST and PATCH is the machine as registered, with these fields: `id` (a GUID, the `machineId` of the read routes), `locationId`, `deviceId`, `kind` (`washer` or `dryer`) and `name` (text, or `null` when the machine has no name). The state fields (`online`, `cycleState`, ...) are not part of it; read them with `GET /api/v1/machines/{machineId}`, which is also the `Location` of the new machine.
+
+Who may do it: only an Admin of the laundry that owns the machine. The checks run in a fixed order:
+
+| Route | 1. Not found (404) | 2. Not an Admin (403) | 3. Input (400) | 4. Conflict (409) |
+|---|---|---|---|---|
+| POST | `laundry-not-found`: the laundry does not exist, or it is `private` and the caller is not a member | `laundry-admin-required` | `device-id-invalid`, `machine-kind-invalid`, `machine-name-invalid`, in this order | `device-id-taken` |
+| PATCH, DELETE | `machine-not-found`: no machine has this id, or its laundry does not exist, or it is `private` and the caller is not a member | `laundry-admin-required` | PATCH only: `machine-field-immutable`, then `machine-name-invalid` | none |
+
+So a caller who may not see the laundry cannot tell it from a laundry that is not there, and a caller who is not an Admin never learns whether the input was right or the device id was taken. A member of a `public` laundry who is not an Admin, a member of a `private` laundry with the role Resident or Technician, and an Admin of another laundry only (in a `public` laundry) all get 403. A missing or invalid token gives 401 `unauthorized` on all three routes. A machine id or laundry id that is not a GUID does not match the route and gives the plain 404 `not-found`.
+
+#### POST /api/v1/laundries/{laundryId}/machines
+
+Body:
+
+| Field | Type | Rule |
+|---|---|---|
+| `deviceId` | text | Required. 3 to 64 characters: letters, digits, `_` and `-` (the pattern of the telemetry schema). Case-sensitive. Unique on the whole platform, in every laundry |
+| `kind` | text | Required. `washer` or `dryer`, in any letter case |
+| `name` | text | Optional. Trimmed, at most 40 characters, no control characters (a tab or a line break inside the text is one). Empty, blank, `null` or absent means no name |
+
+Success: 201 with the machine and the header `Location: /api/v1/machines/{id}`.
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `device-id-invalid` | `deviceId` is missing or does not follow the pattern |
+| 400 | `machine-kind-invalid` | `kind` is missing or is not `washer` or `dryer` |
+| 400 | `machine-name-invalid` | `name` is too long or has a control character |
+| 400 | `bad-request` | The body is not JSON, or a field has the wrong JSON type |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller is not an Admin of the laundry |
+| 404 | `laundry-not-found` | See the table above |
+| 409 | `device-id-taken` | A machine with this `deviceId` exists, in this laundry or in another one. The database decides, so of several requests with the same `deviceId` at the same time exactly one succeeds |
+
+Example:
+
+```
+POST /api/v1/laundries/0f1e2d3c-4b5a-4968-8777-665544332211/machines
+{ "deviceId": "washer-07", "kind": "washer", "name": "Washer 7" }
+
+201 Created
+Location: /api/v1/machines/0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e57
+
+{
+  "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e57",
+  "locationId": "0f1e2d3c-4b5a-4968-8777-665544332211",
+  "deviceId": "washer-07",
+  "kind": "washer",
+  "name": "Washer 7"
+}
+```
+
+#### PATCH /api/v1/machines/{machineId}
+
+Only the name can change. Body:
+
+| Field | Rule |
+|---|---|
+| `name` | Absent or `null`: the name stays as it is. An empty or blank text: the name is removed. Any other text: the new name, with the rules of POST |
+| `deviceId`, `kind` | Cannot be changed. If the body has either field with a value (even the value the machine has now), the answer is 400 `machine-field-immutable` and nothing changes, the name included. A `null` counts as absent. To change them, delete the machine and register it again |
+
+Other fields are ignored. An empty body `{}` changes nothing and answers 200.
+
+Success: 200 with the machine.
+
+Errors:
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `machine-field-immutable` | The body has `deviceId` or `kind` |
+| 400 | `machine-name-invalid` | `name` is too long or has a control character |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller is not an Admin of the laundry |
+| 404 | `machine-not-found` | See the table above, or the machine was deleted at the same time |
+
+#### DELETE /api/v1/machines/{machineId}
+
+A hard delete. Success: 204 with no body. The machine is gone at once: `GET /api/v1/machines/{machineId}` answers 404 `machine-not-found`, and a second DELETE answers 404 too.
+
+Errors: 401 `unauthorized`, 403 `laundry-admin-required`, 404 `machine-not-found` (see the table above).
+
+What happens to telemetry:
+
+- A message of the device is dropped as coming from an unknown device, on every channel, from the moment of the delete. The tables of the Telemetry module are not touched: the old state, readings and events stay stored (readings are removed by the 3 day cleanup). Nothing of them is shown.
+- If the same `deviceId` is registered again, in the same laundry or in another one, the machine gets a new `id` and starts with no state: `online` is `false`, `cycleState` is `unknown` and `lastReading` is `null` until the device reports, and no sequence number of the old machine is applied. Two stored keys are not tied to the machine and still match the old rows: a reading with the same boot id and `seq` as a stored reading of the old machine updates the state but is not stored again, and an event with the id of a stored event of the old machine is treated as a duplicate.
 
 ## Laundries
 

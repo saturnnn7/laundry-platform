@@ -42,14 +42,14 @@ namespace Laundry.Resources.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("Name")
-                        .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasDatabaseName("IX_machines_DeviceId");
 
                     b.HasIndex("LocationId");
 

@@ -38,8 +38,8 @@ public class MachineTests
     public void Create_NameAtLimits_Succeeds()
     {
         Assert.True(Machine.Create(Location, Device(), MachineKind.Washer, "a").IsSuccess);
-        Assert.True(Machine.Create(Location, Device(), MachineKind.Washer, new string('a', 80)).IsSuccess);
-        Assert.True(Machine.Create(Location, Device(), MachineKind.Washer, " " + new string('a', 80) + " ").IsSuccess);
+        Assert.True(Machine.Create(Location, Device(), MachineKind.Washer, new string('a', 40)).IsSuccess);
+        Assert.True(Machine.Create(Location, Device(), MachineKind.Washer, " " + new string('a', 40) + " ").IsSuccess);
     }
 
     [Fact]
@@ -50,12 +50,65 @@ public class MachineTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Create_EmptyName_Fails(string? name) =>
-        AssertInvalid(Machine.Create(Location, Device(), MachineKind.Washer, name), "machine-name-invalid");
+    [InlineData(" \t\r\n ")]
+    public void Create_BlankName_MeansNoName(string? name)
+    {
+        var result = Machine.Create(Location, Device(), MachineKind.Washer, name);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Value.Name);
+    }
 
     [Fact]
     public void Create_NameTooLong_Fails() =>
-        AssertInvalid(Machine.Create(Location, Device(), MachineKind.Washer, new string('a', 81)), "machine-name-invalid");
+        AssertInvalid(Machine.Create(Location, Device(), MachineKind.Washer, new string('a', 41)), "machine-name-invalid");
+
+    [Theory]
+    [InlineData("a\u0001b")]
+    [InlineData("a\tb")]
+    [InlineData("a\nb")]
+    [InlineData("a\u007Fb")]
+    [InlineData("\u0000")]
+    public void Create_NameWithAControlCharacter_Fails(string name) =>
+        AssertInvalid(Machine.Create(Location, Device(), MachineKind.Washer, name), "machine-name-invalid");
+
+    [Fact]
+    public void Rename_ChangesTheName_Trimmed()
+    {
+        var machine = Machine.Create(Location, Device(), MachineKind.Washer, "Washer 1").Value;
+
+        var result = machine.Rename("  Washer 2 ");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Washer 2", machine.Name);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Rename_BlankText_RemovesTheName(string? name)
+    {
+        var machine = Machine.Create(Location, Device(), MachineKind.Washer, "Washer 1").Value;
+
+        Assert.True(machine.Rename(name).IsSuccess);
+
+        Assert.Null(machine.Name);
+    }
+
+    [Fact]
+    public void Rename_InvalidName_FailsAndKeepsTheName()
+    {
+        var machine = Machine.Create(Location, Device(), MachineKind.Washer, "Washer 1").Value;
+
+        var result = machine.Rename("a\u0001b");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("machine-name-invalid", result.Error.Code);
+        Assert.Equal("Washer 1", machine.Name);
+        Assert.True(machine.Rename(new string('a', 41)).IsFailure);
+        Assert.Equal("Washer 1", machine.Name);
+    }
 
     [Fact]
     public void Create_UnknownKind_Fails() =>

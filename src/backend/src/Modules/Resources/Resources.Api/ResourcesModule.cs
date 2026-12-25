@@ -1,4 +1,5 @@
 using Laundry.BuildingBlocks.Api;
+using Laundry.Resources.Application;
 using Laundry.Resources.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,10 @@ public static class ResourcesModule
     public static IServiceCollection AddResourcesModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddResourcesInfrastructure(configuration);
+        services.AddScoped<LaundryAdminAccess>();
+        services.AddScoped<RegisterMachineHandler>();
+        services.AddScoped<UpdateMachineHandler>();
+        services.AddScoped<DeleteMachineHandler>();
         services.AddEndpoints(typeof(ResourcesModule).Assembly);
         return services;
     }

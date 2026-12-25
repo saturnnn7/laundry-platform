@@ -7,7 +7,7 @@ internal sealed record MachineResponse(
     Guid MachineId,
     Guid LocationId,
     string DeviceId,
-    string Name,
+    string? Name,
     string Kind,
     bool Online,
     string CycleState,
