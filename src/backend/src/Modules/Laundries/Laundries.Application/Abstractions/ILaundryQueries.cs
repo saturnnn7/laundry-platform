@@ -16,4 +16,9 @@ public interface ILaundryQueries
     // The members of one laundry, ordered by account id, the ones after afterAccountId.
     Task<IReadOnlyList<MemberRow>> ListMembersAsync(
         LaundryId laundryId, Guid? afterAccountId, int limit, CancellationToken cancellationToken);
+
+    // The invites of one laundry, oldest first (ordered by invite id, which starts with the creation
+    // time), the ones after afterInviteId. The hash of the code is not read.
+    Task<IReadOnlyList<InviteRow>> ListInvitesAsync(
+        LaundryId laundryId, Guid? afterInviteId, int limit, CancellationToken cancellationToken);
 }

@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far the Identity, Machines, Laundries and laundry member routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity, Machines, Laundries, laundry member and laundry invite routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -754,3 +754,111 @@ The caller leaves the laundry. Any member may call it, in any role. Success: 204
 | 404 | `member-not-found` | The laundry is public and the caller is not a member |
 | 409 | `last-admin` | The caller is the only Admin |
 | 409 | `concurrent-update` | A save that lost a race |
+
+### Invites
+
+An Admin makes an invite code. A person who has the code can join the laundry with it (the join route comes later). The routes are under `/api/v1/laundries/{id}/invites`, need a token (a confirmed email is not needed) and are shown in Swagger under the tag `Invites`.
+
+| Method | Path | Purpose | Who |
+|---|---|---|---|
+| POST | `/api/v1/laundries/{id}/invites` | Create an invite and get its code | Admin of the laundry |
+| GET | `/api/v1/laundries/{id}/invites` | List the invites, one page at a time | Admin of the laundry |
+| DELETE | `/api/v1/laundries/{id}/invites/{inviteId}` | Revoke an invite | Admin of the laundry |
+
+`id` and `inviteId` are GUIDs. A value that is not a GUID does not match the route and gives the plain 404 `not-found`.
+
+Order of the checks, the same as for the member routes. The first one that fails gives the answer:
+
+1. The laundry does not exist, or it is private and the caller is not a member: 404 `laundry-not-found`.
+2. The caller is not an Admin of the laundry: 403 `laundry-admin-required`.
+3. The input is not valid: 400.
+4. The invite is not in this laundry: 404 `invite-not-found`.
+
+#### The code
+
+- The code has 10 characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no `0`, `1`, `I` or `O`). Each character is drawn from a cryptographic random generator without bias, so a code has 50 bits of randomness.
+- The code is in the answer of the create route only. It cannot be read again. No other route, list or log shows it.
+- The server keeps only the SHA-256 hash of the code, written as 64 lower-case hex characters. The hash is made from the normalized code: trimmed and in upper case. So a code typed as ` ab3k... ` meets the same hash. The join route uses the same normalizing and hashing.
+- The answer of the create route has `Cache-Control: no-store`.
+
+#### The invite object
+
+The list shows these fields. The create answer adds `code` after `id`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | GUID | |
+| `code` | text | Only in the create answer |
+| `role` | text | The role the new member gets: `resident` or `technician` |
+| `maxUses` | whole number | 1 to 1000 |
+| `uses` | whole number | How many times the code was used |
+| `expiresAt` | text | UTC instant, ends with `Z` |
+| `state` | text | `active`, `expired`, `revoked` or `used-up` |
+| `createdAt` | text | UTC instant, ends with `Z` |
+
+The state is worked out on every read. When several apply, the first of these wins: `revoked`, `used-up`, `expired`, `active`. An invite is `expired` from the instant `expiresAt`. Revoked and expired invites stay in the list.
+
+#### POST /api/v1/laundries/{id}/invites
+
+Body: `{ "role": "technician", "maxUses": 5, "expiresAt": "2027-01-20T12:00:00Z" }`.
+
+- `role` is `resident` or `technician`, in any letter case. `admin` is not allowed.
+- `maxUses` is a whole number from 1 to 1000.
+- `expiresAt` is an ISO-8601 date and time that ends with `Z` or an offset such as `+02:00`. A time without one is refused. It must be after now and at most 30 days from now.
+
+Success: 201 with the invite object and the code. There is no `Location` header, because there is no route that reads one invite.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invite-role-invalid` | `role` is missing, `null`, `admin` or not a known word |
+| 400 | `invite-max-uses-invalid` | `maxUses` is missing, `null`, below 1 or above 1000 |
+| 400 | `invite-expiry-invalid` | `expiresAt` is not after now, or is more than 30 days from now |
+| 400 | `invite-expires-at-format-invalid` | `expiresAt` is missing, empty or not ISO-8601 with `Z` or an offset |
+| 400 | `bad-request` | The body is missing, is not JSON, or a field has the wrong JSON type |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+
+When a body has several faults, the answer names the first one in this order: `role`, `maxUses`, the range of `expiresAt`, then the format of `expiresAt`.
+
+Example:
+
+```
+POST /api/v1/laundries/0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55/invites
+Content-Type: application/json
+
+{ "role": "resident", "maxUses": 5, "expiresAt": "2027-01-20T12:00:00Z" }
+
+201 Created
+Cache-Control: no-store
+
+{ "id": "0197c3a1-0000-7000-8000-00000000a001", "code": "K7WQ3M9XHD", "role": "resident", "maxUses": 5, "uses": 0, "expiresAt": "2027-01-20T12:00:00Z", "state": "active", "createdAt": "2027-01-13T09:30:00Z" }
+```
+
+#### GET /api/v1/laundries/{id}/invites
+
+Lists the invites of the laundry, oldest first. They are ordered by invite `id`, which starts with the time of creation, so the order is the order of creation to the millisecond. The pages work like those of `GET /api/v1/laundries/mine`: `limit` is 1 to 100 (default 50), `cursor` is the `nextCursor` of the previous page, and `nextCursor` is `null` on the last page. The cursor holds only the id of the last item.
+
+Success: 200 with `{ "items": [ invite objects without the code ], "nextCursor": text or null }`.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invalid-limit` | `limit` is below 1 or above 100 |
+| 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
+| 400 | `bad-request` | `limit` is not a number |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+
+When both `limit` and `cursor` are wrong, the answer is `invalid-limit`.
+
+#### DELETE /api/v1/laundries/{id}/invites/{inviteId}
+
+Revokes the invite. Success: 204 with no body. Revoking an invite that is already revoked answers 204 again and keeps the first time. An expired or used-up invite can be revoked too; it is then listed as `revoked`. A person who joined with the invite before stays a member.
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+| 404 | `invite-not-found` | No such invite, or the invite belongs to another laundry |

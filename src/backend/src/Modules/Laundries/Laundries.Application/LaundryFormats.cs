@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Laundry.BuildingBlocks.Domain;
 using Laundry.Laundries.Domain;
 
@@ -37,4 +38,27 @@ public static class LaundryFormats
     public static string Format(Visibility visibility) => visibility.ToString().ToLowerInvariant();
 
     public static string Format(LaundryRole role) => role.ToString().ToLowerInvariant();
+
+    // The invite states as words. The state used-up has a hyphen.
+    public static string Format(InviteState state) => state switch
+    {
+        InviteState.Active => "active",
+        InviteState.Expired => "expired",
+        InviteState.Revoked => "revoked",
+        InviteState.UsedUp => "used-up",
+        _ => throw new ArgumentOutOfRangeException(nameof(state)),
+    };
+
+    // An ISO-8601 date and time that carries Z or an offset. A time without one is refused, because
+    // it would depend on the clock of the server.
+    public static Result<DateTimeOffset> ParseExpiresAt(string? text) =>
+        text is not null
+        && ExpiresAtShape.IsMatch(text)
+        && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? time
+            : LaundryRequestErrors.ExpiresAtFormatInvalid;
+
+    private static readonly Regex ExpiresAtShape = new(
+        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?(Z|[+-]\d{2}:\d{2})$",
+        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
 }

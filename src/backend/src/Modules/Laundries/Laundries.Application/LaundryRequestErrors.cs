@@ -14,6 +14,12 @@ public static class LaundryRequestErrors
     public static readonly Error ConcurrentUpdate =
         Error.Conflict("concurrent-update", "The laundry was changed by someone else. Read it again and retry.");
 
+    public static readonly Error InviteNotFound =
+        Error.NotFound("invite-not-found", "The invite was not found in this laundry.");
+
+    public static readonly Error ExpiresAtFormatInvalid =
+        Error.Validation("invite-expires-at-format-invalid", "The expiry must be an ISO-8601 time with Z or an offset, for example 2027-01-20T12:00:00Z.");
+
     public static readonly Error TimeFormatInvalid =
         Error.Validation("laundry-time-format-invalid", "A time must be written as HH:mm, for example 08:30.");
 }

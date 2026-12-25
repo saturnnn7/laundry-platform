@@ -48,7 +48,7 @@ public sealed class CreateLaundryHandler(
             opensAt.Value,
             closesAt.Value,
             visibility.Value,
-            WholeMicroseconds(timeProvider.GetUtcNow()));
+            Instants.WholeMicroseconds(timeProvider.GetUtcNow()));
         if (created.IsFailure)
         {
             return created.Error;
@@ -63,9 +63,4 @@ public sealed class CreateLaundryHandler(
 
         return LaundryView.From(created.Value, LaundryRole.Admin);
     }
-
-    // The database keeps microseconds. The answer to this request must show the same instant that
-    // a later read shows, so the clock value is cut here, before it is stored.
-    private static DateTimeOffset WholeMicroseconds(DateTimeOffset time) =>
-        new(time.UtcTicks - (time.UtcTicks % TimeSpan.TicksPerMicrosecond), TimeSpan.Zero);
 }
