@@ -15,6 +15,11 @@ public static class ResourcesModule
         services.AddScoped<RegisterMachineHandler>();
         services.AddScoped<UpdateMachineHandler>();
         services.AddScoped<DeleteMachineHandler>();
+        services.AddScoped<LaundryReadAccess>();
+        services.AddScoped<CreateProgramHandler>();
+        services.AddScoped<ListProgramsHandler>();
+        services.AddScoped<UpdateProgramHandler>();
+        services.AddScoped<DeleteProgramHandler>();
         services.AddEndpoints(typeof(ResourcesModule).Assembly);
         return services;
     }

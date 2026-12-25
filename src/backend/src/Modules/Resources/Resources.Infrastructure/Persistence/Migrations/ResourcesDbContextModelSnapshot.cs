@@ -55,6 +55,41 @@ namespace Laundry.Resources.Infrastructure.Persistence.Migrations
 
                     b.ToTable("machines", "resources");
                 });
+
+            modelBuilder.Entity("Laundry.Resources.Domain.MachineProgram", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocationId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("IX_programs_LocationId_Key");
+
+                    b.ToTable("programs", "resources");
+                });
 #pragma warning restore 612, 618
         }
     }

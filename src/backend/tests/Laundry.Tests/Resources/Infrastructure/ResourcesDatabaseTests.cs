@@ -53,7 +53,7 @@ public class ResourcesDatabaseTests(PostgresFixture postgres)
         await MigrateAsync(provider);
 
         var tables = await PostgresFixture.ListTablesAsync(connectionString);
-        Assert.Equal(["resources.__EFMigrationsHistory", "resources.machines"], tables);
+        Assert.Equal(["resources.__EFMigrationsHistory", "resources.machines", "resources.programs"], tables);
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
@@ -65,9 +65,10 @@ public class ResourcesDatabaseTests(PostgresFixture postgres)
             migrationIds.Add(reader.GetString(0));
         }
 
-        Assert.Equal(2, migrationIds.Count);
+        Assert.Equal(3, migrationIds.Count);
         Assert.EndsWith("_InitialResources", migrationIds[0], StringComparison.Ordinal);
         Assert.EndsWith("_NullableMachineName", migrationIds[1], StringComparison.Ordinal);
+        Assert.EndsWith("_AddPrograms", migrationIds[2], StringComparison.Ordinal);
     }
 
     [Fact]

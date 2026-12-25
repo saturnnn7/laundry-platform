@@ -62,6 +62,20 @@ internal sealed class MachineWorld : IAsyncDisposable
 
     public static string List(Guid laundry) => $"/api/v1/locations/{laundry}/machines";
 
+    public static string Programs(Guid laundry) => $"/api/v1/laundries/{laundry}/programs";
+
+    public static string ProgramOf(Guid laundry, string key) => $"{Programs(laundry)}/{key}";
+
+    public static Dictionary<string, object?> NewProgram(string key, string? kind = "washer", string? name = "Cotton", object? minutes = null) =>
+        Patch(("key", key), ("kind", kind), ("name", name), ("minutes", minutes ?? 60));
+
+    // Creates a program as the Owner and checks the answer.
+    public async Task CreateProgramAsync(Guid laundry, string key, string kind = "washer", string name = "Cotton", int minutes = 60)
+    {
+        var response = await Owner.PostAsync(Programs(laundry), NewProgram(key, kind, name, minutes));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
     public Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Caller? caller, object? body = null) =>
         Host.SendAsync(method, path, caller?.Token, body);
 
@@ -73,7 +87,7 @@ internal sealed class MachineWorld : IAsyncDisposable
     {
         var response = await Owner.PostAsync(Machines(laundry), Register(deviceId, kind, name));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await JsonOf(response)).GetProperty("id").GetGuid();
+        return (await JsonOf(response)).GetProperty("machineId").GetGuid();
     }
 
     public ValueTask DisposeAsync() => Host.DisposeAsync();

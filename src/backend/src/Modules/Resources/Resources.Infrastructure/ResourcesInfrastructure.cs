@@ -1,5 +1,6 @@
 using Laundry.Resources.Application;
 using Laundry.Resources.Infrastructure.Machines;
+using Laundry.Resources.Infrastructure.Programs;
 using Laundry.Resources.Contracts;
 using Laundry.Resources.Infrastructure.Persistence;
 using Laundry.Resources.Infrastructure.Seed;
@@ -20,6 +21,9 @@ public static class ResourcesInfrastructure
 
         services.AddScoped<IMachineRepository, MachineRepository>();
         services.AddScoped<IResourcesUnitOfWork>(provider => provider.GetRequiredService<ResourcesDbContext>());
+
+        services.AddScoped<IProgramRepository, ProgramRepository>();
+        services.AddScoped<IProgramQueries, ProgramQueries>();
 
         services.AddScoped<IMachineLookup, MachineLookup>();
         services.AddScoped<IMachineCatalog, MachineCatalog>();

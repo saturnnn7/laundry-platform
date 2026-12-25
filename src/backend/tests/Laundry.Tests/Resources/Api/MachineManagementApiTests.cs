@@ -28,7 +28,7 @@ public class MachineManagementApiTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var body = await JsonOf(response);
-        var id = body.GetProperty("id").GetGuid();
+        var id = body.GetProperty("machineId").GetGuid();
         Assert.NotEqual(Guid.Empty, id);
         Assert.Equal(world.PublicLaundry, body.GetProperty("locationId").GetGuid());
         Assert.Equal("washer-01", body.GetProperty("deviceId").GetString());
@@ -73,7 +73,7 @@ public class MachineManagementApiTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var created = await JsonOf(response);
         Assert.Equal(JsonValueKind.Null, created.GetProperty("name").ValueKind);
-        var read = await MachineAsync(world, created.GetProperty("id").GetGuid());
+        var read = await MachineAsync(world, created.GetProperty("machineId").GetGuid());
         Assert.Equal(JsonValueKind.Null, read.GetProperty("name").ValueKind);
     }
 
@@ -306,7 +306,7 @@ public class MachineManagementApiTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await JsonOf(response);
-        Assert.Equal(id, body.GetProperty("id").GetGuid());
+        Assert.Equal(id, body.GetProperty("machineId").GetGuid());
         Assert.Equal(world.PublicLaundry, body.GetProperty("locationId").GetGuid());
         Assert.Equal("ren-01", body.GetProperty("deviceId").GetString());
         Assert.Equal("dryer", body.GetProperty("kind").GetString());
@@ -419,7 +419,7 @@ public class MachineManagementApiTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await JsonOf(response);
-        Assert.Equal(id, body.GetProperty("id").GetGuid());
+        Assert.Equal(id, body.GetProperty("machineId").GetGuid());
         Assert.Equal(world.PublicLaundry, body.GetProperty("locationId").GetGuid());
     }
 
