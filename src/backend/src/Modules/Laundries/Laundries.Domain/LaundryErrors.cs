@@ -28,6 +28,9 @@ public static class LaundryErrors
     public static readonly Error AccountInvalid =
         Error.Validation("account-invalid", "The account id must not be empty.");
 
+    public static readonly Error LaundryIdInvalid =
+        Error.Validation("laundry-id-invalid", "The laundry id must not be empty.");
+
     public static readonly Error RoleInvalid =
         Error.Validation("role-invalid", "The role is not known.");
 

@@ -301,6 +301,34 @@ public class LaundrySettingsTests
         Assert.Equal(1, laundry.Version);
     }
 
+    [Fact]
+    public void Create_WithAGivenId_UsesIt()
+    {
+        var id = new LaundryId(Guid.Parse("0f1e2d3c-4b5a-4968-8777-665544332211"));
+
+        var laundry = TryCreate(id: id).Value;
+
+        Assert.Equal(id, laundry.Id);
+        Assert.Equal(laundry.Id, laundry.Memberships.Single().LaundryId);
+        Assert.Equal(1, laundry.Version);
+    }
+
+    [Fact]
+    public void Create_WithoutAnId_MakesANewOneEachTime()
+    {
+        Assert.NotEqual(TryCreate().Value.Id, TryCreate().Value.Id);
+        Assert.NotEqual(Guid.Empty, TryCreate().Value.Id.Value);
+    }
+
+    [Fact]
+    public void Create_WithAnEmptyId_IsRefused()
+    {
+        var result = TryCreate(id: new LaundryId(Guid.Empty));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("laundry-id-invalid", result.Error.Code);
+    }
+
     [Theory]
     [InlineData("", "Gdansk", "UTC", "EUR", "laundry-name-invalid")]
     [InlineData("New name", " ", "UTC", "EUR", "laundry-city-invalid")]

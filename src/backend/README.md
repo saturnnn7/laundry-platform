@@ -1,7 +1,7 @@
 # Backend
 
 The backend is a .NET 10 modular monolith. The Host is the only runnable project.
-The Identity module (accounts, email confirmation, login, JWT access tokens, refresh tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. The Laundries module exists as an empty skeleton: its five projects, its `laundries` schema and its migration history table, and no features yet. Other modules come later.
+The Identity module (accounts, email confirmation, login, JWT access tokens, refresh tokens), the Resources module (machines) and the Telemetry module (device messages and machine state) exist. The Laundries module (laundries, members, invites and joining, see Laundries below) exists. Other modules come later.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ src/backend
   src/BuildingBlocks/Domain     Result and Error types
   src/BuildingBlocks/Api        endpoint registration, ProblemDetails helpers
   src/Modules/Identity          accounts, email confirmation, login, JWT and refresh tokens
-  src/Modules/Laundries         laundries, memberships and invites (skeleton only, no features yet)
+  src/Modules/Laundries         laundries, members, invites, joining, and the development seed laundry
   src/Modules/Resources         machines (washers and dryers) and the development seed
   src/Modules/Telemetry         MQTT messages, machine state, readings, machine routes
   tests/Laundry.Tests           unit, API, architecture and database tests (xUnit)
@@ -154,6 +154,60 @@ Environment variables the cloud Host needs (names only; the values belong to the
 | `ForwardedHeaders__TrustedNetworks__0` | the Docker network that holds the reverse proxy, in CIDR form. Without it the limits see only the proxy address |
 | `Database__MigrateOnStartup` | `true`, because the migration `AddRefreshTokens` creates the refresh token table |
 | `RateLimiting__Enabled` | `true` by default; leave it unset |
+
+## Laundries
+
+The Laundries module owns the laundries, their members and their invites (schema `laundries`). The routes are in
+[docs/api/rest-endpoints.md](../../docs/api/rest-endpoints.md#laundries). In short:
+
+- An account with a confirmed email creates a laundry (name, city, time zone, currency, opening hours, `public` or
+  `private`) and becomes its Admin. A member is a Resident, a Technician or an Admin. A laundry always has at least
+  one Admin: the last one cannot be demoted, removed or leave.
+- A Public laundry can be read by every signed-in account and joined by id. A Private laundry looks missing (404) to
+  everyone who is not a member.
+- An Admin makes invite codes (10 characters, a role, a number of uses, an expiry within 30 days). The code is shown
+  once; only its SHA-256 hash is stored. A person joins with the code.
+- The use counter of an invite is one conditional statement in the database, in the same transaction as the new
+  membership, so ten people joining at once with an invite of three uses give exactly three members.
+- Other modules ask the Laundries module through `Laundry.Laundries.Contracts.ILaundryLookup`: the role of an account
+  in a laundry, and whether a laundry exists and is Public. No module uses it yet.
+
+### Join limits
+
+The two join routes share one budget: 20 calls a minute per client address and 5 calls a minute per account. A call
+over a limit answers 429 `too-many-requests` with `Retry-After`. The limits are in memory, like the other limits, and
+follow `RateLimiting:Enabled`.
+
+### The seed laundry
+
+In Development, at start, after the migrations, the Host creates one Public laundry when none with the id
+`Seed:Laundries:LaundryId` exists. An existing laundry with that id is left as it is. Outside Development nothing is
+created.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Seed:Laundries:LaundryId` | `0f1e2d3c-4b5a-4968-8777-665544332211` | the id of the seed laundry; it must not be empty |
+
+The default is the same id as `Seed:Resources:LocationId`, so the simulator machines belong to this laundry. A test
+fails when the two settings differ. The laundry is "Campus Laundry", Warsaw, `Europe/Warsaw`, `PLN`, open 07:00 to
+23:00. Its only member is an Admin with the fixed account id `00000000-0000-4000-8000-000000005eed`. That id belongs
+to no account, so nobody can sign in as it. The seed creates no account, no password and no invite. To manage the seed
+laundry as a person, create an account and a laundry of your own, or add a membership row by hand in a development
+database.
+
+### Known limits of the Laundries module
+
+- A laundry opens and closes on the same day: `opensAt` must be before `closesAt`. There is no 24-hour opening and no
+  opening over midnight.
+- A member who was removed (or who left) can join again with an invite code that is still active. Removing a member
+  does not revoke the invite they used.
+- Admins see the email of every member of their laundry.
+- There is no limit on how many laundries one account can create, or how many invites a laundry can have.
+- The invite hash is a plain SHA-256 of the code, with no secret key on the server. A code has about 50 bits of
+  randomness and an invite lives at most 30 days, but whoever reads the database can try codes offline.
+- The time zone check needs ICU and the time zone data of the operating system. Do not
+  set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`: a zone such as `Europe/Warsaw` would then be refused.
+- The machine and telemetry routes do not check laundry membership yet.
 
 ## Telemetry settings
 

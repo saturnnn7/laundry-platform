@@ -362,7 +362,7 @@ These rules apply from the first feature route that needs them.
 
 ## Machines
 
-The current state of washers and dryers. Both routes are under `/api/v1` and need a token. Any signed-in user may call them for now; per-laundry authorization arrives with the Laundries module. They are shown in Swagger under the tag `Machines`.
+The current state of washers and dryers. Both routes are under `/api/v1` and need a token. Any signed-in user may call them for now; the machine routes do not check laundry membership yet. They are shown in Swagger under the tag `Machines`.
 
 | Method | Path | Purpose | Auth |
 |---|---|---|---|
@@ -484,7 +484,7 @@ Errors:
 | 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
 | 400 | `bad-request` | `limit` is not a number |
 | 401 | `unauthorized` | No valid token |
-| 404 | `location-not-found` | The first page has no machines. Until the Laundries module exists, a location is known only by its machines |
+| 404 | `location-not-found` | The first page has no machines. A location is known only by its machines; it is not checked against the Laundries module yet |
 
 A page after the last machine is not an error: it has no items and `nextCursor` is `null`.
 

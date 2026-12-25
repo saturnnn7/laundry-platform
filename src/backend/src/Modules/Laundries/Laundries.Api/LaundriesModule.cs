@@ -27,4 +27,7 @@ public static class LaundriesModule
         services.AddEndpoints(typeof(LaundriesModule).Assembly);
         return services;
     }
+
+    public static IServiceCollection AddLaundriesDevelopmentSeed(this IServiceCollection services, IConfiguration configuration) =>
+        LaundriesInfrastructure.AddLaundriesDevelopmentSeed(services, configuration);
 }

@@ -57,11 +57,17 @@ public sealed class Laundry
         TimeOnly opensAt,
         TimeOnly closesAt,
         Visibility visibility,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        LaundryId? id = null)
     {
         if (creator.Value == Guid.Empty)
         {
             return LaundryErrors.AccountInvalid;
+        }
+
+        if (id is { Value: var given } && given == Guid.Empty)
+        {
+            return LaundryErrors.LaundryIdInvalid;
         }
 
         var settings = Validate(name, city, timeZoneId, currency, opensAt, closesAt, visibility);
@@ -73,7 +79,7 @@ public sealed class Laundry
         var utcNow = now.ToUniversalTime();
         var laundry = new Laundry
         {
-            Id = LaundryId.New(),
+            Id = id ?? LaundryId.New(),
             CreatedAt = utcNow,
             Version = 1,
         };
