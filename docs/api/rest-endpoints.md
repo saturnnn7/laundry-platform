@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far the Identity, Machines (read and manage), Laundries, laundry member, laundry invite and join routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity, Machines (read and manage), Programs, Laundries, laundry member, laundry invite and join routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -522,7 +522,7 @@ An Admin of a laundry registers, renames and deletes its machines. These routes 
 | PATCH | `/api/v1/machines/{machineId}` | Rename a machine | 200 with the machine |
 | DELETE | `/api/v1/machines/{machineId}` | Delete a machine | 204, no body |
 
-The answer of POST and PATCH is the machine as registered, with these fields: `id` (a GUID, the `machineId` of the read routes), `locationId`, `deviceId`, `kind` (`washer` or `dryer`) and `name` (text, or `null` when the machine has no name). The state fields (`online`, `cycleState`, ...) are not part of it; read them with `GET /api/v1/machines/{machineId}`, which is also the `Location` of the new machine.
+The answer of POST and PATCH is the machine as registered, with these fields: `machineId` (a GUID, the same name as in the read routes), `locationId`, `deviceId`, `kind` (`washer` or `dryer`) and `name` (text, or `null` when the machine has no name). The state fields (`online`, `cycleState`, ...) are not part of it; read them with `GET /api/v1/machines/{machineId}`, which is also the `Location` of the new machine.
 
 Who may do it: only an Admin of the laundry that owns the machine. The checks run in a fixed order:
 
@@ -543,7 +543,7 @@ Body:
 | `kind` | text | Required. `washer` or `dryer`, in any letter case |
 | `name` | text | Optional. Trimmed, at most 40 characters, no control characters (a tab or a line break inside the text is one). Empty, blank, `null` or absent means no name |
 
-Success: 201 with the machine and the header `Location: /api/v1/machines/{id}`.
+Success: 201 with the machine and the header `Location: /api/v1/machines/{machineId}`.
 
 Errors:
 
@@ -568,7 +568,7 @@ POST /api/v1/laundries/0f1e2d3c-4b5a-4968-8777-665544332211/machines
 Location: /api/v1/machines/0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e57
 
 {
-  "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e57",
+  "machineId": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e57",
   "locationId": "0f1e2d3c-4b5a-4968-8777-665544332211",
   "deviceId": "washer-07",
   "kind": "washer",
@@ -608,7 +608,100 @@ Errors: 401 `unauthorized`, 403 `laundry-admin-required`, 404 `machine-not-found
 What happens to telemetry:
 
 - A message of the device is dropped as coming from an unknown device, on every channel, from the moment of the delete. The tables of the Telemetry module are not touched: the old state, readings and events stay stored (readings are removed by the 3 day cleanup). Nothing of them is shown.
-- If the same `deviceId` is registered again, in the same laundry or in another one, the machine gets a new `id` and starts with no state: `online` is `false`, `cycleState` is `unknown` and `lastReading` is `null` until the device reports, and no sequence number of the old machine is applied. Two stored keys are not tied to the machine and still match the old rows: a reading with the same boot id and `seq` as a stored reading of the old machine updates the state but is not stored again, and an event with the id of a stored event of the old machine is treated as a duplicate.
+- If the same `deviceId` is registered again, in the same laundry or in another one, the machine gets a new `machineId` and starts with no state: `online` is `false`, `cycleState` is `unknown` and `lastReading` is `null` until the device reports, and no sequence number of the old machine is applied. Two stored keys are not tied to the machine and still match the old rows: a reading with the same boot id and `seq` as a stored reading of the old machine updates the state but is not stored again, and an event with the id of a stored event of the old machine is treated as a duplicate.
+
+## Programs
+
+The wash and dry programs of a laundry. Each laundry has its own set. A program is for one kind of machine (`washer` or `dryer`) and has a `key`, a `name` and the `minutes` of the cycle. The key is what a device sees as `programId` in the `start` command (`docs/api/contracts`). All routes are under `/api/v1`, need a token and are shown in Swagger under the tag `Programs`. A new laundry has no programs.
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| POST | `/api/v1/laundries/{laundryId}/programs` | Create a program | 201, no `Location` header |
+| GET | `/api/v1/laundries/{laundryId}/programs` | List the programs, one page at a time | 200 |
+| PATCH | `/api/v1/laundries/{laundryId}/programs/{key}` | Change the name or the minutes | 200 with the program |
+| DELETE | `/api/v1/laundries/{laundryId}/programs/{key}` | Delete a program | 204, no body |
+
+There is no route to read one program (the list shows all fields), so the answer of POST has no `Location` header. A `laundryId` that is not a GUID does not match the route and gives the plain 404 `not-found`.
+
+### The program object
+
+| Field | Type | Rule |
+|---|---|---|
+| `key` | text | 1 to 64 characters, matching `^[a-z0-9]+(-[a-z0-9]+)*$`: lowercase letters and digits in groups joined by single hyphens (`cotton-40`). The schemas of the contract set only the maximum length (64) for `programId`, so this pattern is the rule of the API. Unique in the laundry across both kinds. Cannot be changed |
+| `kind` | text | `washer` or `dryer`, in any letter case when sent; always lowercase in answers. Cannot be changed |
+| `name` | text | Required. Trimmed, 1 to 40 characters, no control characters (a tab or a line break inside the text is one). A blank name is refused. The `start` command carries it as `programName` (at most 40) |
+| `minutes` | whole number | 5 to 240, the range of the `start` command |
+
+Who may do what: any signed-in account may read the programs of a `public` laundry, and a member of a `private` laundry with any role may read its programs. A confirmed email is not needed to read. Only an Admin of the laundry may create, change and delete (the same rule as for machines, see "Managing machines"). The order of the checks is fixed:
+
+| Route | 1. Laundry (404) | 2. Role (403) | 3. Program (404) | 4. Input (400) | 5. Conflict (409) |
+|---|---|---|---|---|---|
+| POST | `laundry-not-found`: the laundry does not exist, or it is `private` and the caller is not a member | `laundry-admin-required` | none | `program-key-invalid`, `program-kind-invalid`, `program-name-invalid`, `program-minutes-invalid`, in this order | `program-key-taken` |
+| PATCH | same | same | `program-not-found` | `program-field-immutable`, then `program-name-invalid`, then `program-minutes-invalid` | none |
+| DELETE | same | same | `program-not-found` | none | none |
+| GET | same, for every caller who may not read | none | none | `program-kind-invalid`, `invalid-limit`, `invalid-cursor`, in this order | none |
+
+A caller who may not see the laundry cannot tell it from a laundry that is not there, and a caller who is not an Admin never learns whether a key exists. A missing or invalid token gives 401 `unauthorized`.
+
+### POST /api/v1/laundries/{laundryId}/programs
+
+Body: `key`, `kind`, `name` and `minutes`, all required, with the rules above. Success: 201 with the program object. The answer shows `key`, `kind`, `name` and `minutes` only.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `program-key-invalid` | `key` is missing or breaks the pattern or the length |
+| 400 | `program-kind-invalid` | `kind` is missing or is not `washer` or `dryer` |
+| 400 | `program-name-invalid` | `name` is missing, blank, too long or has a control character |
+| 400 | `program-minutes-invalid` | `minutes` is missing, null, below 5 or above 240 |
+| 400 | `bad-request` | The body is not JSON, or a field has the wrong JSON type (for example `minutes` 10.5) |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller is not an Admin of the laundry |
+| 404 | `laundry-not-found` | See the table above |
+| 409 | `program-key-taken` | The laundry has a program with this key, of either kind. The database decides, so of several requests with the same key at the same time exactly one succeeds. The same key in another laundry is not a conflict |
+
+Example:
+
+```
+POST /api/v1/laundries/0f1e2d3c-4b5a-4968-8777-665544332211/programs
+{ "key": "cotton-40", "kind": "washer", "name": "Cotton 40", "minutes": 95 }
+
+201 Created
+
+{ "key": "cotton-40", "kind": "washer", "name": "Cotton 40", "minutes": 95 }
+```
+
+### GET /api/v1/laundries/{laundryId}/programs
+
+Lists the programs of the laundry ordered by creation. Query parameters:
+
+| Parameter | Rule |
+|---|---|
+| `kind` | Optional. `washer` or `dryer`, in any letter case. An empty or other value is 400 `program-kind-invalid` |
+| `limit` | Whole number from 1 to 100. Default 50. Otherwise 400 `invalid-limit` (400 `bad-request` when it is not a number) |
+| `cursor` | The `nextCursor` of the previous page. Leave it out for the first page. Otherwise 400 `invalid-cursor`. Treat it as opaque text |
+
+Success: 200 with `{ "items": [ program objects ], "nextCursor": text or null }`. A laundry with no programs, and a page after the last program, are not errors: the answer is 200 with no items and `nextCursor` `null`. Errors: 400 as above, 401 `unauthorized`, 404 `laundry-not-found`. Access is checked before the query parameters, so a hidden laundry with a bad `limit` is 404.
+
+### PATCH /api/v1/laundries/{laundryId}/programs/{key}
+
+Body: `name` and `minutes`, both optional. A field that is absent or `null` stays as it is. An empty or blank `name` is not a way to clear it: it is 400 `program-name-invalid`. If both fields are given and one is wrong, nothing changes.
+
+`key` and `kind` cannot be changed. If the body has either with a value (even the value the program has now), the answer is 400 `program-field-immutable` and nothing changes, the name and the minutes included. A `null` counts as absent. To change them, delete the program and create it again. Other fields are ignored. An empty body `{}` changes nothing and answers 200. The `key` in the path is matched exactly (lowercase).
+
+Success: 200 with the program object.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `program-field-immutable` | The body has `key` or `kind` |
+| 400 | `program-name-invalid` | `name` is blank, too long or has a control character |
+| 400 | `program-minutes-invalid` | `minutes` is below 5 or above 240 |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller is not an Admin of the laundry |
+| 404 | `laundry-not-found`, `program-not-found` | See the table above. `program-not-found` also covers a program deleted at the same time |
+
+### DELETE /api/v1/laundries/{laundryId}/programs/{key}
+
+A hard delete. Success: 204 with no body. The key can be used again afterwards, for either kind. A second delete answers 404 `program-not-found`. Other errors: 401 `unauthorized`, 403 `laundry-admin-required`, 404 `laundry-not-found`.
 
 ## Laundries
 

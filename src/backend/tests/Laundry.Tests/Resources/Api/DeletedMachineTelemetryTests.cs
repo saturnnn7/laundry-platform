@@ -27,7 +27,7 @@ public class DeletedMachineTelemetryTests(PostgresFixture postgres)
 
     private static string Stamp(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    private static IncomingMessage Reading(Guid laundry, Guid boot, long seq, string device = Device, string phase = "running")
+    internal static IncomingMessage Reading(Guid laundry, Guid boot, long seq, string device = Device, string phase = "running")
     {
         var now = DateTimeOffset.UtcNow;
         var running = phase == "running";
@@ -52,7 +52,7 @@ public class DeletedMachineTelemetryTests(PostgresFixture postgres)
         return new IncomingMessage($"v1/{laundry}/{device}/status", Encoding.UTF8.GetBytes(json), false, now);
     }
 
-    private static async Task<HandleResult> HandleAsync(MachineWorld world, IncomingMessage message)
+    internal static async Task<HandleResult> HandleAsync(MachineWorld world, IncomingMessage message)
     {
         using var scope = world.Host.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<ITelemetryMessageHandler>().HandleAsync(message, CancellationToken.None);

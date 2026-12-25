@@ -251,6 +251,39 @@ hidden or unknown location with a bad value is still 404. A laundry the caller m
 signed-in account reads them. Outside Development no laundry is created, so machines whose location has no laundry
 are not readable until the laundry exists.
 
+## Managing machines and programs
+
+An Admin of a laundry registers, renames and deletes its machines, and creates, changes and deletes its programs
+(routes and slugs in [docs/api/rest-endpoints.md](../../docs/api/rest-endpoints.md), sections "Managing machines" and
+"Programs"). The code is in the Resources module. The write handlers ask the Laundries module only through
+`ILaundryLookup`; the Admin check is one class, `LaundryAdminAccess`, used by the machine and the program handlers.
+Reading programs follows the same rule as reading machines (`LaundryReadAccess`, the twin of `LocationAccess`).
+
+- The checks run in a fixed order: the laundry is visible to the caller (404), the caller is an Admin (403), the item
+  exists (404), the input (400), then the conflict (409). A hidden laundry looks like a missing one.
+- A device id (machines) and a program key (per laundry) are unique. The database decides: a unique index, and a
+  violation is turned into 409 by `ResourcesDbContext.CommitAsync`, so two requests at the same time cannot both win.
+- A program key is `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 64 characters. The device contract limits `programId` only by
+  length (64), so the pattern is the rule of the API. Name 1 to 40 characters, minutes 5 to 240, as in the `start`
+  command.
+- The tables are `resources.machines` and `resources.programs`.
+
+### Known limits
+
+- Any Admin of any laundry can register any free `deviceId`. There is no claim of a device, no certificate check and no
+  proof that the device belongs to the laundry. First come, first served. A taken id answers 409 `device-id-taken`, which
+  also tells an Admin that the id is in use somewhere. A real claim belongs with the device certificates.
+- Deleting a machine removes only the machine row. The Telemetry rows stay: the derived state of the machine (never
+  shown again), its device events, and its readings until the 3 day cleanup. A device id registered again gets a new
+  machine id and starts clean, but a reading with the same boot id and `seq` as an old stored reading is not stored again,
+  and an event with an old event id counts as a duplicate.
+- There is no limit on machines per laundry or on programs per laundry, and a new laundry has no programs.
+- The Development seed (`Seed:Resources`) creates `sim-0001` and the next ones in the seed laundry at every start. If one
+  of its machines is deleted, the next start creates it again with a new machine id and the name `Simulator 000N`. If the
+  device id was registered again in another laundry, the seed logs a warning and leaves it alone. It never touches the
+  name of a machine that exists. The Admin of the seed laundry is an id with no account, so nobody can delete these
+  machines through the API; they can go only through the database.
+
 ## Telemetry settings
 
 The Host connects to the MQTT broker with mutual TLS, reads the device messages and keeps the state of

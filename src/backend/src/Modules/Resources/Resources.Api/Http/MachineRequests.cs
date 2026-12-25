@@ -10,7 +10,7 @@ internal sealed record RegisterMachineRequest(string? DeviceId, string? Kind, st
 internal sealed record UpdateMachineRequest(string? Name, JsonElement? DeviceId, JsonElement? Kind);
 
 // The JSON shape of the machine that was registered or changed. The kind is a lowercase word.
-internal sealed record MachineSettingsResponse(Guid Id, Guid LocationId, string DeviceId, string Kind, string? Name)
+internal sealed record MachineSettingsResponse(Guid MachineId, Guid LocationId, string DeviceId, string Kind, string? Name)
 {
     public static MachineSettingsResponse From(MachineView view) =>
         new(view.Id, view.LocationId, view.DeviceId, MachineFormats.Format(view.Kind), view.Name);
