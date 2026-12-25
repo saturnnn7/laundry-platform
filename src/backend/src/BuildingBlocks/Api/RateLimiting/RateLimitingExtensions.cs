@@ -36,6 +36,39 @@ public static class RateLimitingExtensions
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new RateLimitPolicyMetadata(policy));
 
+    // For a limit that needs the account, so it cannot run in the middleware: the route calls it
+    // after the sign-in. Counts one call for the account under the policy. It answers null when the
+    // call may go on, and the 429 answer when it may not. It does nothing while limiting is off.
+    public static IResult? LimitByAccount(this HttpContext context, string policy, Guid account)
+    {
+        var services = context.RequestServices;
+        if (!services.GetRequiredService<IOptions<RateLimitingOptions>>().Value.Enabled)
+        {
+            return null;
+        }
+
+        var key = "account:" + account;
+        var decision = services.GetRequiredService<IRateLimiter>().Check(policy, key);
+        if (decision.Allowed)
+        {
+            return null;
+        }
+
+        services.GetRequiredService<ILoggerFactory>().CreateLogger("Laundry.RateLimiting")
+            .LogInformation("Rate limit reached for policy {Policy} and key {Key}", policy, key);
+        return Refuse(context, decision);
+    }
+
+    // The one 429 answer, with Retry-After.
+    private static IResult Refuse(HttpContext context, RateLimitDecision decision)
+    {
+        context.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Results.Problem(
+            type: ProblemType,
+            detail: "Too many requests. Try again later.",
+            statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
     // Must run after the forwarded headers middleware, so the client address is the real one,
     // and after routing, so the endpoint is known.
     public static IApplicationBuilder UseRateLimiting(this IApplicationBuilder app)
@@ -61,11 +94,7 @@ public static class RateLimitingExtensions
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Laundry.RateLimiting")
                 .LogInformation("Rate limit reached for policy {Policy} and key {Key}", policy, key);
 
-            context.Response.Headers.RetryAfter = decision.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            await Results.Problem(
-                type: ProblemType,
-                detail: "Too many requests. Try again later.",
-                statusCode: StatusCodes.Status429TooManyRequests).ExecuteAsync(context);
+            await Refuse(context, decision).ExecuteAsync(context);
         });
 
         return app;

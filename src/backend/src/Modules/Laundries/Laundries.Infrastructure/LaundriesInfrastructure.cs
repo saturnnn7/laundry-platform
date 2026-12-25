@@ -19,6 +19,7 @@ public static class LaundriesInfrastructure
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<ILaundryRepository, LaundryRepository>();
         services.AddScoped<IInviteRepository, InviteRepository>();
+        services.AddScoped<ILaundryJoins, LaundryJoins>();
         services.AddScoped<ILaundryQueries, LaundryQueries>();
         services.AddScoped<ILaundriesUnitOfWork, LaundriesUnitOfWork>();
 

@@ -20,6 +20,9 @@ public static class LaundryRequestErrors
     public static readonly Error ExpiresAtFormatInvalid =
         Error.Validation("invite-expires-at-format-invalid", "The expiry must be an ISO-8601 time with Z or an offset, for example 2027-01-20T12:00:00Z.");
 
+    public static readonly Error InviteCodeRequired =
+        Error.Validation("invite-code-required", "The invite code is required.");
+
     public static readonly Error TimeFormatInvalid =
         Error.Validation("laundry-time-format-invalid", "A time must be written as HH:mm, for example 08:30.");
 }

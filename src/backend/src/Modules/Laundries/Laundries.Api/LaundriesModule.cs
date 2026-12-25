@@ -22,6 +22,8 @@ public static class LaundriesModule
         services.AddScoped<CreateInviteHandler>();
         services.AddScoped<ListInvitesHandler>();
         services.AddScoped<RevokeInviteHandler>();
+        services.AddScoped<JoinWithCodeHandler>();
+        services.AddScoped<JoinPublicLaundryHandler>();
         services.AddEndpoints(typeof(LaundriesModule).Assembly);
         return services;
     }

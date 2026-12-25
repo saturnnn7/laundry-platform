@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far the Identity, Machines, Laundries, laundry member and laundry invite routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity, Machines, Laundries, laundry member, laundry invite and join routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -46,6 +46,8 @@ OpenAPI document and Swagger are never limited. The numbers are fixed in code.
 | refresh and logout (one shared limit) | 30 | 1 minute |
 
 Resend-confirmation also has a cooldown per account: one email a minute. It never changes the answer (see below).
+
+The two join routes (see Joining) have their own limits, listed there.
 
 ### Token
 
@@ -305,7 +307,7 @@ A route that needs a confirmed email answers 403 `email-not-confirmed` (ProblemD
 when the account is not confirmed. A caller without a valid token still gets 401 `unauthorized`. The check reads the account
 on every request, so the same token works as soon as the email is confirmed. The token only holds the account id.
 
-Only `POST /api/v1/laundries` uses it so far. Joining with an invite and the booking routes will.
+The three routes that create or join a laundry use it: `POST /api/v1/laundries`, `POST /api/v1/laundries/join` and `POST /api/v1/laundries/{id}/join`. The booking routes will.
 
 ### Identity error slugs
 
@@ -319,7 +321,7 @@ Only `POST /api/v1/laundries` uses it so far. Joining with an invite and the boo
 | `invalid-credentials` | 401 | login |
 | `invalid-refresh-token` | 401 | refresh |
 | `unauthorized` | 401 | `/me` and every other protected route |
-| `email-not-confirmed` | 403 | routes that need a confirmed email (`POST /api/v1/laundries`) |
+| `email-not-confirmed` | 403 | routes that need a confirmed email (`POST /api/v1/laundries`, the two join routes) |
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
 | `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation, refresh, logout |
@@ -757,7 +759,7 @@ The caller leaves the laundry. Any member may call it, in any role. Success: 204
 
 ### Invites
 
-An Admin makes an invite code. A person who has the code can join the laundry with it (the join route comes later). The routes are under `/api/v1/laundries/{id}/invites`, need a token (a confirmed email is not needed) and are shown in Swagger under the tag `Invites`.
+An Admin makes an invite code. A person who has the code can join the laundry with it (see Joining below). The routes are under `/api/v1/laundries/{id}/invites`, need a token (a confirmed email is not needed) and are shown in Swagger under the tag `Invites`.
 
 | Method | Path | Purpose | Who |
 |---|---|---|---|
@@ -862,3 +864,74 @@ Revokes the invite. Success: 204 with no body. Revoking an invite that is alread
 | 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
 | 404 | `laundry-not-found` | See check 1 above |
 | 404 | `invite-not-found` | No such invite, or the invite belongs to another laundry |
+
+### Joining
+
+Two routes add the caller to a laundry. Both need a token and a confirmed email (403 `email-not-confirmed` otherwise), and both answer 200 with the laundry as the caller sees it. Joining does not change the settings or the version of the laundry.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/laundries/join` | Join with an invite code, Private or Public laundry; the role comes from the invite |
+| POST | `/api/v1/laundries/{id}/join` | Join a Public laundry directly, as a Resident; no body |
+
+The answer has the fields `id`, `name`, `city`, `visibility` and `role` (the new role of the caller, `resident` or `technician`).
+
+```
+200 OK
+
+{ "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "name": "Campus Laundry", "city": "Warsaw", "visibility": "private", "role": "technician" }
+```
+
+#### POST /api/v1/laundries/join
+
+Body: `{ "code": "K7WQ3M9XHD" }`. The code is trimmed and read in upper case, so ` k7wq3m9xhd ` works. The checks run in this order, and the first one that fails gives the answer:
+
+1. `code` is missing, `null`, empty or only spaces: 400 `invite-code-required`.
+2. The code is not live: 404 `invite-not-found`. An unknown code, an expired one, a revoked one and one with no uses left give the same status, the same `type` and the same body, apart from the `traceId`.
+3. The caller is a member of the laundry already: 409 `already-member`. No use of the invite is spent.
+4. The caller joins. The role is the role of the invite.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invite-code-required` | See check 1 |
+| 400 | `bad-request` | The body is missing, is not JSON, or `code` is not text |
+| 401 | `unauthorized` | No valid token |
+| 403 | `email-not-confirmed` | The email of the account is not confirmed |
+| 404 | `invite-not-found` | See check 2, and also when the last use was taken by someone else a moment earlier |
+| 409 | `already-member` | See check 3, and also when the same account joined twice at the same time |
+| 429 | `too-many-requests` | A limit below was reached |
+
+A member who was removed, or who left, can join again with a code that is live.
+
+#### POST /api/v1/laundries/{id}/join
+
+No body. A Public laundry only. The checks run in this order:
+
+1. The laundry does not exist, or it is private and the caller is not a member: 404 `laundry-not-found`. A private laundry can be joined only with an invite code.
+2. The caller is a member already, in any role: 409 `already-member`.
+3. The caller joins as a Resident.
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No valid token |
+| 403 | `email-not-confirmed` | The email of the account is not confirmed |
+| 404 | `laundry-not-found` | See check 1 |
+| 409 | `already-member` | See check 2, and also when the same account joined twice at the same time |
+| 429 | `too-many-requests` | A limit below was reached |
+
+An `id` that is not a GUID does not match the route and gives the plain 404 `not-found`.
+
+#### How the use counter works
+
+An invite has `maxUses` uses. A join takes one with a single conditional statement in the database: it adds 1 to the counter only where the counter is below `maxUses`, the invite is not revoked and it has not expired (an invite is expired from the instant `expiresAt`). If the statement changes no row, the answer is 404 `invite-not-found`. The statement and the new membership are in one transaction. If the membership cannot be saved because the account is a member already (two joins of the same account at the same time), the whole transaction is rolled back, the use is given back and the answer is 409 `already-member`. So when 10 accounts join at once with an invite of 3 uses, exactly 3 succeed and 7 get 404, and the counter is 3.
+
+#### Limits
+
+Both routes share these limits. A call over a limit answers 429 `too-many-requests` with the header `Retry-After`, as the other limited routes do. Every call counts, whatever its answer is.
+
+| Limit | Calls | Window | Counted by |
+|---|---|---|---|
+| Join, per address | 20 | 1 minute | client address (an IPv6 address counts as its /64 prefix); both routes together |
+| Join, per account | 5 | 1 minute | the account of the token; both routes together |
+
+The limit per address runs before the token is read, so it also counts calls without a valid token. The limit per account runs after the sign-in and the email check, so a call that is answered 401 or 403 does not count against the account.
