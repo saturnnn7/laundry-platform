@@ -107,6 +107,8 @@ internal sealed record CreatedInviteResponse(
         view.Invite.CreatedAt.UtcDateTime);
 }
 
+internal sealed record JoinRequest(string? Code);
+
 internal sealed record InvitesResponse(IReadOnlyList<InviteResponse> Items, string? NextCursor);
 
 internal static class CallerExtensions

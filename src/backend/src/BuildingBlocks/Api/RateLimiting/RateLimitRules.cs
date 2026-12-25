@@ -27,4 +27,15 @@ public static class RateLimitRules
     public const string Refresh = "refresh";
     public const int RefreshPermits = 30;
     public const int RefreshWindowSeconds = 60;
+
+    // One shared budget for both join routes, per client address.
+    public const string Join = "join";
+    public const int JoinPermits = 20;
+    public const int JoinWindowSeconds = 60;
+
+    // The same joins, per account: the key is "account:<user id>". It is checked after the sign-in,
+    // inside the route, because the address check runs before the token is read.
+    public const string JoinAccount = "join-account";
+    public const int JoinAccountPermits = 5;
+    public const int JoinAccountWindowSeconds = 60;
 }

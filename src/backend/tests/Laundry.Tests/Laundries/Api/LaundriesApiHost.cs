@@ -34,13 +34,15 @@ internal sealed class LaundriesApiHost : IAsyncDisposable
 
     public IServiceProvider Services => _factory.Services;
 
-    public static async Task<LaundriesApiHost> CreateAsync(PostgresFixture postgres, Action<IServiceCollection, string>? configureServices = null)
+    public static async Task<LaundriesApiHost> CreateAsync(
+        PostgresFixture postgres, Action<IServiceCollection, string>? configureServices = null, bool rateLimiting = false)
     {
         var connectionString = await postgres.CreateDatabaseAsync();
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
             TestHostSettings.Apply(builder);
+            builder.UseSetting("RateLimiting:Enabled", rateLimiting ? "true" : "false");
             builder.UseSetting("ConnectionStrings:Postgres", connectionString);
             builder.UseSetting("Database:MigrateOnStartup", "true");
             if (configureServices is not null)

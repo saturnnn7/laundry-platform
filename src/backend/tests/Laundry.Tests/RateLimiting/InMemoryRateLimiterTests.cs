@@ -23,6 +23,33 @@ public class InMemoryRateLimiterTests
     }
 
     [Fact]
+    public void TheJoinRulesAre20PerMinutePerAddressAnd5PerMinutePerAccount()
+    {
+        var limiter = new InMemoryRateLimiter(clock);
+
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.True(limiter.Check(RateLimitRules.Join, "1.1.1.1").Allowed);
+        }
+
+        var blocked = limiter.Check(RateLimitRules.Join, "1.1.1.1");
+        Assert.False(blocked.Allowed);
+        Assert.Equal(60, blocked.RetryAfterSeconds);
+        Assert.True(limiter.Check(RateLimitRules.Join, "2.2.2.2").Allowed);
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.True(limiter.Check(RateLimitRules.JoinAccount, "account:a").Allowed);
+        }
+
+        Assert.False(limiter.Check(RateLimitRules.JoinAccount, "account:a").Allowed);
+        Assert.True(limiter.Check(RateLimitRules.JoinAccount, "account:b").Allowed);
+        clock.Advance(TimeSpan.FromSeconds(60));
+        Assert.True(limiter.Check(RateLimitRules.Join, "1.1.1.1").Allowed);
+        Assert.True(limiter.Check(RateLimitRules.JoinAccount, "account:a").Allowed);
+    }
+
+    [Fact]
     public void RetryAfterShrinksAndRoundsUpToAtLeastOne()
     {
         var limiter = new InMemoryRateLimiter(clock);

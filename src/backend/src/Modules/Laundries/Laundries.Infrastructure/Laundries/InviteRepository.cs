@@ -11,4 +11,7 @@ internal sealed class InviteRepository(LaundriesDbContext context) : IInviteRepo
 
     public Task<Invite?> FindAsync(LaundryId laundryId, InviteId id, CancellationToken cancellationToken) =>
         context.Invites.FirstOrDefaultAsync(i => i.Id == id && i.LaundryId == laundryId, cancellationToken);
+
+    public Task<Invite?> FindByCodeHashAsync(string codeHash, CancellationToken cancellationToken) =>
+        context.Invites.AsNoTracking().FirstOrDefaultAsync(i => i.CodeHash == codeHash, cancellationToken);
 }
