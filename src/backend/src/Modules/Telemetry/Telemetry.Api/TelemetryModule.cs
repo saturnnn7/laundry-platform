@@ -11,6 +11,7 @@ public static class TelemetryModule
     public static IServiceCollection AddTelemetryModule(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddTelemetryInfrastructure(configuration);
+        services.AddScoped<LocationAccess>();
         services.AddScoped<GetMachineStatusHandler>();
         services.AddScoped<ListLocationMachinesHandler>();
         services.AddEndpoints(typeof(TelemetryModule).Assembly);

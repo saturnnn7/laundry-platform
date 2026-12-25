@@ -207,7 +207,28 @@ database.
   randomness and an invite lives at most 30 days, but whoever reads the database can try codes offline.
 - The time zone check needs ICU and the time zone data of the operating system. Do not
   set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT`: a zone such as `Europe/Warsaw` would then be refused.
-- The machine and telemetry routes do not check laundry membership yet.
+- The machine routes check the laundry (see Machine access below). The catalog is not built yet, so a Public laundry is
+  not listed anywhere; its id has to be known.
+
+## Machine access
+
+The two machine read routes (`GET /api/v1/machines/{machineId}` and `GET /api/v1/locations/{locationId}/machines`)
+follow the laundry whose id equals the `locationId` of the machines. The rule is in one class,
+`LocationAccess` in `Telemetry.Application`, and both handlers use it before anything else:
+
+- no such laundry: denied;
+- Public: allowed for any signed-in account, member or not (a confirmed email is not needed);
+- Private: allowed only for a member with any role.
+
+Telemetry asks the Laundries module only through `ILaundryLookup` in `Laundries.Contracts`. The caller is the `sub`
+claim of the token. Membership is read on every request, so a removed member loses access on the next call.
+
+A denied call answers 404 like a missing one: `machine-not-found` for one machine, `location-not-found` for the
+list. The body is the same apart from the ids and the trace id. Access is checked before `limit` and `cursor`, so a
+hidden or unknown location with a bad value is still 404. A laundry the caller may read that has no machines gives
+200 with an empty list. The Development seed creates a Public laundry with the id of the seeded machines, so any
+signed-in account reads them. Outside Development no laundry is created, so machines whose location has no laundry
+are not readable until the laundry exists.
 
 ## Telemetry settings
 

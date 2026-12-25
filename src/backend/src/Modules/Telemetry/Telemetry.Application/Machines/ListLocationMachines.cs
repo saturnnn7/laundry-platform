@@ -4,10 +4,11 @@ using Laundry.Telemetry.Application.Storage;
 
 namespace Laundry.Telemetry.Application.Machines;
 
-public sealed record ListLocationMachinesQuery(Guid LocationId, string? Cursor, int? Limit);
+public sealed record ListLocationMachinesQuery(Guid CallerId, Guid LocationId, string? Cursor, int? Limit);
 
 public sealed class ListLocationMachinesHandler(
     IMachineCatalog catalog,
+    LocationAccess access,
     IMachineStateReader states,
     TimeProvider timeProvider)
 {
@@ -17,6 +18,12 @@ public sealed class ListLocationMachinesHandler(
 
     public async Task<Result<MachinePage>> HandleAsync(ListLocationMachinesQuery query, CancellationToken cancellationToken)
     {
+        // Access first: a caller who may not read the laundry learns nothing from the input checks.
+        if (!await access.CanReadAsync(query.LocationId, query.CallerId, cancellationToken))
+        {
+            return MachineErrors.LocationNotFound;
+        }
+
         var limit = query.Limit ?? DefaultLimit;
         if (limit is < MinLimit or > MaxLimit)
         {
@@ -36,13 +43,6 @@ public sealed class ListLocationMachinesHandler(
 
         // One more than the limit tells whether another page exists.
         var machines = await catalog.ListByLocationAsync(query.LocationId, after, limit + 1, cancellationToken);
-
-        // A location is only known by its machines until the Laundries module exists, so a first
-        // page with no machines means an unknown location. A page after the last item is just empty.
-        if (machines.Count == 0 && after is null)
-        {
-            return MachineErrors.LocationNotFound;
-        }
 
         var hasMore = machines.Count > limit;
         var page = machines.Take(limit).ToList();

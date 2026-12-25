@@ -362,7 +362,17 @@ These rules apply from the first feature route that needs them.
 
 ## Machines
 
-The current state of washers and dryers. Both routes are under `/api/v1` and need a token. Any signed-in user may call them for now; the machine routes do not check laundry membership yet. They are shown in Swagger under the tag `Machines`.
+The current state of washers and dryers. Both routes are under `/api/v1` and need a token. They are shown in Swagger under the tag `Machines`.
+
+Who may read: the `locationId` of a machine is the id of its laundry. The laundry whose id equals the `locationId` decides.
+
+| The laundry | Who may read |
+|---|---|
+| Does not exist | Nobody |
+| `public` | Any signed-in account, member or not. A confirmed email is not needed |
+| `private` | Only a member, with any role |
+
+Everyone else gets 404, the same answer as for something that does not exist, so a caller cannot tell a hidden laundry or machine from a missing one. The two answers differ only in the ids and the trace id. Access is checked first, then the input: a hidden or unknown location with a bad `cursor` or `limit` is 404, not 400. Membership is read on every request, so a member who was removed loses access on the next call with the same token.
 
 | Method | Path | Purpose | Auth |
 |---|---|---|---|
@@ -408,7 +418,7 @@ Errors:
 | Status | `type` | When |
 |---|---|---|
 | 401 | `unauthorized` | No valid token |
-| 404 | `machine-not-found` | No machine has this id |
+| 404 | `machine-not-found` | No machine has this id, or the laundry of the machine does not exist, or it is `private` and the caller is not a member |
 
 Example response for a running machine:
 
@@ -484,9 +494,9 @@ Errors:
 | 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
 | 400 | `bad-request` | `limit` is not a number |
 | 401 | `unauthorized` | No valid token |
-| 404 | `location-not-found` | The first page has no machines. A location is known only by its machines; it is not checked against the Laundries module yet |
+| 404 | `location-not-found` | No laundry has this id, or it is `private` and the caller is not a member. This is checked before `limit` and `cursor` |
 
-A page after the last machine is not an error: it has no items and `nextCursor` is `null`.
+A laundry the caller may read that has no machines, and a page after the last machine, are not errors: the answer is 200 with no items and `nextCursor` `null`.
 
 Example response:
 

@@ -1,16 +1,9 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
-using Laundry.Resources.Application;
 using Laundry.Resources.Domain;
-using Laundry.Telemetry.Application.Storage;
 using Laundry.Telemetry.Domain;
-using Laundry.Tests.Api;
 using Laundry.Tests.Identity.Infrastructure;
-using Laundry.Tests.Telemetry.Infrastructure;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
+using static Laundry.Tests.Laundries.Api.LaundriesApiHost;
 using static Laundry.Tests.Telemetry.Infrastructure.TelemetryTestHost;
 
 namespace Laundry.Tests.Telemetry.Api;
@@ -19,69 +12,8 @@ namespace Laundry.Tests.Telemetry.Api;
 [Collection(PostgresCollection.Name)]
 public class MachineApiTests(PostgresFixture postgres)
 {
-    private static readonly Guid Location = Guid.Parse("0f1e2d3c-4b5a-4968-8777-665544332211");
-
     private static readonly Comparer<Guid> DatabaseOrder = Comparer<Guid>.Create((a, b) =>
         a.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(b.ToByteArray(bigEndian: true)));
-
-    private sealed class Setup(WebApplicationFactory<Program> factory, FakeTimeProvider clock, HttpClient client) : IAsyncDisposable
-    {
-        public WebApplicationFactory<Program> Factory { get; } = factory;
-
-        public FakeTimeProvider Clock { get; } = clock;
-
-        public HttpClient Client { get; } = client;
-
-        public async ValueTask DisposeAsync()
-        {
-            Client.Dispose();
-            await Factory.DisposeAsync();
-        }
-    }
-
-    private async Task<Setup> CreateAsync()
-    {
-        var connectionString = await postgres.CreateDatabaseAsync();
-        // Whole milliseconds: PostgreSQL keeps microseconds, so the threshold test is exact.
-        var clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseEnvironment("Testing");
-            TestHostSettings.Apply(builder);
-            builder.UseSetting("ConnectionStrings:Postgres", connectionString);
-            builder.UseSetting("Database:MigrateOnStartup", "true");
-            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock));
-        });
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestJwt.CreateToken(Guid.NewGuid().ToString()));
-        return new Setup(factory, clock, client);
-    }
-
-    private static async Task<Machine> AddMachineAsync(Setup setup, int number, Guid? location = null, Laundry.Resources.Domain.MachineKind kind = Laundry.Resources.Domain.MachineKind.Washer)
-    {
-        var machine = Machine.Create(location ?? Location, DeviceId.Create($"dev-{number:D3}").Value, kind, $"Machine {number}").Value;
-        using var scope = setup.Factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IMachineRepository>().Add(machine);
-        await scope.ServiceProvider.GetRequiredService<IResourcesUnitOfWork>().SaveChangesAsync(CancellationToken.None);
-        return machine;
-    }
-
-    private static async Task SaveStateAsync(Setup setup, Guid machineId, DeviceSample sample)
-    {
-        using var scope = setup.Factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<IMachineStateRepository>().Add(MachineState.Start(machineId, sample, setup.Clock.Now));
-        await scope.ServiceProvider.GetRequiredService<ITelemetryUnitOfWork>().SaveChangesAsync(CancellationToken.None);
-    }
-
-    private static async Task<JsonElement> JsonOf(HttpResponseMessage response) =>
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
-
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string type)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(type, (await JsonOf(response)).GetProperty("type").GetString());
-    }
 
     private static DeviceSample RunningSample() =>
         Sample(3, MachinePhase.Running, step: MachineStep.Wash, programId: "eco", remainingSec: 600, full: true);
@@ -91,12 +23,11 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task WithoutAToken_BothRoutesAnswer401()
     {
-        await using var setup = await CreateAsync();
-        var machine = await AddMachineAsync(setup, 1);
-        setup.Client.DefaultRequestHeaders.Authorization = null;
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var machine = await setup.AddMachineAsync(1);
 
-        var one = await setup.Client.GetAsync($"/api/v1/machines/{machine.Id.Value}");
-        var list = await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines");
+        var one = await setup.Host.SendAsync(HttpMethod.Get, $"/api/v1/machines/{machine.Id.Value}", null, null);
+        var list = await setup.Host.SendAsync(HttpMethod.Get, $"/api/v1/locations/{setup.Location}/machines", null, null);
 
         await AssertProblemAsync(one, HttpStatusCode.Unauthorized, "unauthorized");
         await AssertProblemAsync(list, HttpStatusCode.Unauthorized, "unauthorized");
@@ -105,15 +36,15 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task MachineNeverSeen_IsOfflineAndUnknown()
     {
-        await using var setup = await CreateAsync();
-        var machine = await AddMachineAsync(setup, 1, kind: Laundry.Resources.Domain.MachineKind.Dryer);
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var machine = await setup.AddMachineAsync(1, kind: MachineKind.Dryer);
 
-        var response = await setup.Client.GetAsync($"/api/v1/machines/{machine.Id.Value}");
+        var response = await setup.Reader.GetAsync($"/api/v1/machines/{machine.Id.Value}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await JsonOf(response);
         Assert.Equal(machine.Id.Value, json.GetProperty("machineId").GetGuid());
-        Assert.Equal(Location, json.GetProperty("locationId").GetGuid());
+        Assert.Equal(setup.Location, json.GetProperty("locationId").GetGuid());
         Assert.Equal("dev-001", json.GetProperty("deviceId").GetString());
         Assert.Equal("Machine 1", json.GetProperty("name").GetString());
         Assert.Equal("dryer", json.GetProperty("kind").GetString());
@@ -126,12 +57,12 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task FreshRunningMachine_IsOnline_WithTheReadings_AndTheExpectedJsonShape()
     {
-        await using var setup = await CreateAsync();
-        var machine = await AddMachineAsync(setup, 1);
-        await SaveStateAsync(setup, machine.Id.Value, RunningSample());
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var machine = await setup.AddMachineAsync(1);
+        await setup.SaveStateAsync(machine.Id.Value, RunningSample());
         setup.Clock.Now = setup.Clock.Now.AddSeconds(10);
 
-        var response = await setup.Client.GetAsync($"/api/v1/machines/{machine.Id.Value}");
+        var response = await setup.Reader.GetAsync($"/api/v1/machines/{machine.Id.Value}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
@@ -168,15 +99,15 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task AfterTheSilenceThreshold_TheMachineIsOffline_ButKeepsItsLastReading()
     {
-        await using var setup = await CreateAsync();
-        var machine = await AddMachineAsync(setup, 1);
-        await SaveStateAsync(setup, machine.Id.Value, RunningSample());
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var machine = await setup.AddMachineAsync(1);
+        await setup.SaveStateAsync(machine.Id.Value, RunningSample());
         var savedAt = setup.Clock.Now;
 
         setup.Clock.Now = savedAt.AddSeconds(30);
-        var atThreshold = await JsonOf(await setup.Client.GetAsync($"/api/v1/machines/{machine.Id.Value}"));
+        var atThreshold = await JsonOf(await setup.Reader.GetAsync($"/api/v1/machines/{machine.Id.Value}"));
         setup.Clock.Now = savedAt.AddSeconds(31);
-        var json = await JsonOf(await setup.Client.GetAsync($"/api/v1/machines/{machine.Id.Value}"));
+        var json = await JsonOf(await setup.Reader.GetAsync($"/api/v1/machines/{machine.Id.Value}"));
 
         Assert.True(atThreshold.GetProperty("online").GetBoolean());
         Assert.False(json.GetProperty("online").GetBoolean());
@@ -190,9 +121,9 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task UnknownMachine_Is404_WithTheSlug()
     {
-        await using var setup = await CreateAsync();
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
 
-        var response = await setup.Client.GetAsync($"/api/v1/machines/{Guid.NewGuid()}");
+        var response = await setup.Reader.GetAsync($"/api/v1/machines/{Guid.NewGuid()}");
 
         await AssertProblemAsync(response, HttpStatusCode.NotFound, "machine-not-found");
     }
@@ -203,9 +134,9 @@ public class MachineApiTests(PostgresFixture postgres)
     [InlineData("/api/v1/locations/not-a-guid/machines")]
     public async Task ANonGuidId_DoesNotMatchTheRoute(string path)
     {
-        await using var setup = await CreateAsync();
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
 
-        var response = await setup.Client.GetAsync(path);
+        var response = await setup.Reader.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -215,14 +146,14 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task List_WithFiveMachinesAndLimitTwo_FollowsAllCursors()
     {
-        await using var setup = await CreateAsync();
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
         var machines = new List<Machine>();
         for (var i = 1; i <= 5; i++)
         {
-            machines.Add(await AddMachineAsync(setup, i));
+            machines.Add(await setup.AddMachineAsync(i));
         }
 
-        await SaveStateAsync(setup, machines[2].Id.Value, RunningSample());
+        await setup.SaveStateAsync(machines[2].Id.Value, RunningSample());
         var expected = machines.Select(m => m.Id.Value).Order(DatabaseOrder).ToList();
         var seen = new List<Guid>();
         string? cursor = null;
@@ -231,8 +162,8 @@ public class MachineApiTests(PostgresFixture postgres)
 
         do
         {
-            var url = $"/api/v1/locations/{Location}/machines?limit=2" + (cursor is null ? string.Empty : $"&cursor={cursor}");
-            var response = await setup.Client.GetAsync(url);
+            var url = $"/api/v1/locations/{setup.Location}/machines?limit=2" + (cursor is null ? string.Empty : $"&cursor={cursor}");
+            var response = await setup.Reader.GetAsync(url);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var json = await JsonOf(response);
             Assert.Equal(["items", "nextCursor"], json.EnumerateObject().Select(p => p.Name));
@@ -254,12 +185,12 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task List_ShowsTheStateOfEachMachine()
     {
-        await using var setup = await CreateAsync();
-        var seen = await AddMachineAsync(setup, 1);
-        var never = await AddMachineAsync(setup, 2);
-        await SaveStateAsync(setup, seen.Id.Value, RunningSample());
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var seen = await setup.AddMachineAsync(1);
+        var never = await setup.AddMachineAsync(2);
+        await setup.SaveStateAsync(seen.Id.Value, RunningSample());
 
-        var json = await JsonOf(await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines"));
+        var json = await JsonOf(await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines"));
 
         var items = json.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("machineId").GetGuid());
         Assert.Equal("running", items[seen.Id.Value].GetProperty("cycleState").GetString());
@@ -278,10 +209,10 @@ public class MachineApiTests(PostgresFixture postgres)
     [InlineData("cursor=0f1e2d3c-4b5a-4968-8777-665544332211", "invalid-cursor")]
     public async Task List_BadQuery_Is400_WithTheSlug(string query, string type)
     {
-        await using var setup = await CreateAsync();
-        await AddMachineAsync(setup, 1);
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        await setup.AddMachineAsync(1);
 
-        var response = await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines?{query}");
+        var response = await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines?{query}");
 
         await AssertProblemAsync(response, HttpStatusCode.BadRequest, type);
     }
@@ -289,10 +220,10 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task List_LimitThatIsNotANumber_Is400()
     {
-        await using var setup = await CreateAsync();
-        await AddMachineAsync(setup, 1);
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        await setup.AddMachineAsync(1);
 
-        var response = await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines?limit=abc");
+        var response = await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines?limit=abc");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -300,20 +231,20 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task List_LimitAtTheBounds_Is200()
     {
-        await using var setup = await CreateAsync();
-        await AddMachineAsync(setup, 1);
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        await setup.AddMachineAsync(1);
 
-        Assert.Equal(HttpStatusCode.OK, (await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines?limit=1")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines?limit=100")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines?limit=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines?limit=100")).StatusCode);
     }
 
     [Fact]
     public async Task List_UnknownLocation_Is404()
     {
-        await using var setup = await CreateAsync();
-        await AddMachineAsync(setup, 1);
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        await setup.AddMachineAsync(1);
 
-        var response = await setup.Client.GetAsync($"/api/v1/locations/{Guid.NewGuid()}/machines");
+        var response = await setup.Reader.GetAsync($"/api/v1/locations/{Guid.NewGuid()}/machines");
 
         await AssertProblemAsync(response, HttpStatusCode.NotFound, "location-not-found");
     }
@@ -321,12 +252,12 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task List_CursorAfterTheLastItem_Is200_WithNoItems()
     {
-        await using var setup = await CreateAsync();
-        var machines = new List<Machine> { await AddMachineAsync(setup, 1), await AddMachineAsync(setup, 2) };
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var machines = new List<Machine> { await setup.AddMachineAsync(1), await setup.AddMachineAsync(2) };
         var last = machines.Select(m => m.Id.Value).Order(DatabaseOrder).Last();
         var cursor = Laundry.Telemetry.Application.Machines.MachineCursor.Encode(last);
 
-        var response = await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines?cursor={cursor}");
+        var response = await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines?cursor={cursor}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await JsonOf(response);
@@ -337,15 +268,15 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task List_MachinesOfAnotherLocation_AreNotListed()
     {
-        await using var setup = await CreateAsync();
-        var other = Guid.Parse("11111111-1111-4111-8111-111111111111");
-        var mine = await AddMachineAsync(setup, 1);
-        var theirs = await AddMachineAsync(setup, 2, other);
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
+        var other = await setup.Owner.CreateLaundryAsync("Other Laundry", "public");
+        var mine = await setup.AddMachineAsync(1);
+        var theirs = await setup.AddMachineAsync(2, other);
 
-        var json = await JsonOf(await setup.Client.GetAsync($"/api/v1/locations/{Location}/machines"));
+        var json = await JsonOf(await setup.Reader.GetAsync($"/api/v1/locations/{setup.Location}/machines"));
 
         Assert.Equal([mine.Id.Value], json.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("machineId").GetGuid()));
-        var otherJson = await JsonOf(await setup.Client.GetAsync($"/api/v1/locations/{other}/machines"));
+        var otherJson = await JsonOf(await setup.Reader.GetAsync($"/api/v1/locations/{other}/machines"));
         Assert.Equal([theirs.Id.Value], otherJson.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("machineId").GetGuid()));
     }
 
@@ -354,9 +285,9 @@ public class MachineApiTests(PostgresFixture postgres)
     [Fact]
     public async Task OpenApi_ListsBothRoutesUnderMachines()
     {
-        await using var setup = await CreateAsync();
+        await using var setup = await MachineApiHost.CreateAsync(postgres);
 
-        var json = await JsonOf(await setup.Client.GetAsync("/openapi/v1.json"));
+        var json = await JsonOf(await setup.Reader.GetAsync("/openapi/v1.json"));
 
         var paths = json.GetProperty("paths");
         foreach (var path in new[] { "/api/v1/machines/{machineId}", "/api/v1/locations/{locationId}/machines" })
