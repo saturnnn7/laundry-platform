@@ -24,7 +24,8 @@ internal static class LaundryData
         TimeOnly? opensAt = null,
         TimeOnly? closesAt = null,
         Visibility visibility = Visibility.Public,
-        DateTimeOffset? now = null) =>
+        DateTimeOffset? now = null,
+        LaundryId? id = null) =>
         LaundryAggregate.Create(
             creator ?? Account(1),
             name,
@@ -34,7 +35,8 @@ internal static class LaundryData
             opensAt ?? Opens,
             closesAt ?? Closes,
             visibility,
-            now ?? Now);
+            now ?? Now,
+            id);
 
     // A laundry with the default values. Account 1 is its Admin.
     public static LaundryAggregate NewLaundry() => TryCreate().Value;

@@ -6,6 +6,7 @@ using Laundry.Host.Health;
 using Laundry.Host.OpenApi;
 using Laundry.Host.Proxy;
 using Laundry.Host.Routing;
+using Laundry.Laundries.Api;
 using Laundry.Resources.Api;
 using Microsoft.AspNetCore.Authorization;
 
@@ -20,6 +21,7 @@ builder.Services.AddModules(builder.Configuration);
 if (builder.Environment.IsDevelopment())
 {
     builder.Services.AddResourcesDevelopmentSeed(builder.Configuration);
+    builder.Services.AddLaundriesDevelopmentSeed(builder.Configuration);
 }
 
 builder.Services.AddHealth();

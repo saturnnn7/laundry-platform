@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Laundries.Application/Laundry.Laundries.Application.csproj" />
     <ProjectReference Include="../Laundries.Domain/Laundry.Laundries.Domain.csproj" />
+    <ProjectReference Include="../Laundries.Contracts/Laundry.Laundries.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Laundry.Tests" />
