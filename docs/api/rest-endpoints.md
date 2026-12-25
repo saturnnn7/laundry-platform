@@ -1,6 +1,6 @@
 # REST endpoints
 
-Feature routes live under the base path `/api/v1`. So far the Identity and Machines routes exist (below). This file grows with each Part.
+Feature routes live under the base path `/api/v1`. So far the Identity, Machines and Laundries routes exist (below). This file grows with each Part.
 
 ## Routes that exist now
 
@@ -305,7 +305,7 @@ A route that needs a confirmed email answers 403 `email-not-confirmed` (ProblemD
 when the account is not confirmed. A caller without a valid token still gets 401 `unauthorized`. The check reads the account
 on every request, so the same token works as soon as the email is confirmed. The token only holds the account id.
 
-No current route uses it. The Laundries routes (create a laundry, join with an invite) and the booking routes will.
+Only `POST /api/v1/laundries` uses it so far. Joining with an invite and the booking routes will.
 
 ### Identity error slugs
 
@@ -319,7 +319,7 @@ No current route uses it. The Laundries routes (create a laundry, join with an i
 | `invalid-credentials` | 401 | login |
 | `invalid-refresh-token` | 401 | refresh |
 | `unauthorized` | 401 | `/me` and every other protected route |
-| `email-not-confirmed` | 403 | routes that need a confirmed email (none yet) |
+| `email-not-confirmed` | 403 | routes that need a confirmed email (`POST /api/v1/laundries`) |
 | `account-not-found` | 404 | `/me` |
 | `email-taken` | 409 | register |
 | `too-many-requests` | 429 | register, login, confirm-email, resend-confirmation, refresh, logout |
@@ -499,3 +499,157 @@ Content-Type: application/json
 ```
 
 The items in this example are shortened; each one has all the fields of the machine object.
+
+## Laundries
+
+A laundry has a name, a city, a time zone, a currency, opening hours and a visibility. The first member is the account that creates it, and that account is its Admin. The routes are under `/api/v1`, need a token and are shown in Swagger under the tag `Laundries`.
+
+| Method | Path | Purpose | Auth |
+|---|---|---|---|
+| POST | `/api/v1/laundries` | Create a laundry; the caller becomes its Admin | token and a confirmed email |
+| GET | `/api/v1/laundries/mine` | List the laundries the caller is a member of | token required |
+| GET | `/api/v1/laundries/{id}` | Read one laundry with the role of the caller | token required |
+| PATCH | `/api/v1/laundries/{id}` | Change the settings of a laundry | token required, Admin of the laundry |
+
+`id` is a GUID. A value that is not a GUID does not match the route and gives the plain 404 `not-found`. The caller is always the account of the token. No request carries an account id.
+
+### Roles and visibility
+
+- The roles of a member are `resident`, `technician` and `admin`.
+- A `public` laundry can be read by every signed-in account. A `private` laundry can be read only by its members.
+- Only an Admin of the laundry can change it.
+- The rules are written once, in the Laundries domain (`LaundryAccess` and `Laundry.RoleOf`). The read route and the update route both use them.
+- A laundry that does not exist and a private laundry the caller is not a member of give the same 404 `laundry-not-found`, with the same body apart from `traceId`. The answer does not say which of the two it is.
+
+### The laundry object
+
+Returned by create, read and update.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | GUID | |
+| `name` | text | 1 to 100 characters after trimming |
+| `city` | text | 1 to 100 characters after trimming |
+| `timeZone` | text | An IANA zone id, for example `Europe/Warsaw` |
+| `currency` | text | Three capital letters, for example `PLN` |
+| `opensAt` | text | `HH:mm`, 24 hours |
+| `closesAt` | text | `HH:mm`, 24 hours, later than `opensAt` |
+| `visibility` | text | `public` or `private` |
+| `createdAt` | text | UTC instant, ends with `Z` |
+| `role` | text or `null` | The role of the caller: `resident`, `technician` or `admin`. `null` when the caller is not a member |
+
+### Request body of create and update
+
+| Field | Type | Create | Update |
+|---|---|---|---|
+| `name` | text | required | optional |
+| `city` | text | required | optional |
+| `timeZone` | text | required | optional |
+| `currency` | text | required | optional |
+| `opensAt` | text, `HH:mm` | required | optional |
+| `closesAt` | text, `HH:mm` | required | optional |
+| `visibility` | `public` or `private` (any letter case) | required | optional |
+
+`name` and `city` are trimmed. `currency` is stored in capital letters. On update a field that is left out, or sent as `null`, keeps its value. The result is then checked as a whole, so changing `opensAt` alone is refused if the new time is not before the stored `closesAt`. A body of `{}` changes nothing and answers 200. Names are written in `camelCase`.
+
+### POST /api/v1/laundries
+
+Creates a laundry. Success: 201 with the laundry object and the header `Location: /api/v1/laundries/{id}`. The caller is its first member, with the role `admin`. A caller can create any number of laundries.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `laundry-name-invalid` | Empty (after trimming) or longer than 100 characters |
+| 400 | `laundry-city-invalid` | Empty (after trimming) or longer than 100 characters |
+| 400 | `laundry-time-zone-invalid` | Not an IANA zone id known to the server |
+| 400 | `laundry-currency-invalid` | Not three letters |
+| 400 | `laundry-time-format-invalid` | `opensAt` or `closesAt` is empty, missing or not `HH:mm` |
+| 400 | `laundry-hours-invalid` | `opensAt` is not before `closesAt` |
+| 400 | `laundry-visibility-invalid` | Not `public` or `private` |
+| 400 | `bad-request` | The body is missing, is not JSON, or a field has the wrong JSON type |
+| 401 | `unauthorized` | No valid token |
+| 403 | `email-not-confirmed` | The email of the account is not confirmed |
+
+When a body has several faults, the answer names the first one in this order: `opensAt`, `closesAt`, `visibility`, then `name`, `city`, `timeZone`, `currency` and the hours.
+
+Example request and response:
+
+```
+POST /api/v1/laundries
+Content-Type: application/json
+
+{ "name": "Campus Laundry", "city": "Warsaw", "timeZone": "Europe/Warsaw", "currency": "PLN", "opensAt": "08:00", "closesAt": "22:00", "visibility": "public" }
+
+201 Created
+Location: /api/v1/laundries/0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55
+
+{ "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "name": "Campus Laundry", "city": "Warsaw", "timeZone": "Europe/Warsaw", "currency": "PLN", "opensAt": "08:00", "closesAt": "22:00", "visibility": "public", "createdAt": "2027-01-10T12:00:00Z", "role": "admin" }
+```
+
+The hours have whole minutes because `HH:mm` cannot carry seconds. So the domain slug `laundry-hours-not-whole-minutes` cannot be reached through the API.
+
+### GET /api/v1/laundries/{id}
+
+Success: 200 with the laundry object. Any signed-in account can call it. A confirmed email is not needed.
+
+| Status | `type` | When |
+|---|---|---|
+| 401 | `unauthorized` | No valid token |
+| 404 | `laundry-not-found` | No such laundry, or a private laundry and the caller is not a member |
+
+### PATCH /api/v1/laundries/{id}
+
+Changes the settings of a laundry. Success: 200 with the whole laundry object after the change. The checks run in this order, and the first one that fails gives the answer:
+
+1. The laundry does not exist, or it is private and the caller is not a member: 404 `laundry-not-found`.
+2. The caller is not an Admin of the laundry: 403 `laundry-admin-required`.
+3. The values are not valid: 400 with the slug of the first fault.
+
+So a caller who may not see a private laundry gets 404 even when the body is invalid, and a member who is not an Admin gets 403 even when the body is invalid.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `laundry-name-invalid`, `laundry-city-invalid`, `laundry-time-zone-invalid`, `laundry-currency-invalid`, `laundry-time-format-invalid`, `laundry-hours-invalid`, `laundry-visibility-invalid` | The result is not valid; the slugs are the same as for create |
+| 400 | `bad-request` | The body is missing, is not JSON, or a field has the wrong JSON type |
+| 401 | `unauthorized` | No valid token |
+| 403 | `laundry-admin-required` | The caller can see the laundry but is not its Admin |
+| 404 | `laundry-not-found` | See check 1 above |
+| 409 | `concurrent-update` | Another request changed the laundry while this one was saving. Nothing was changed; read the laundry and send the change again |
+
+### GET /api/v1/laundries/mine
+
+Lists the laundries the caller is a member of, in any role, ordered by laundry `id`. The account is the one in the token. A caller with no laundries gets 200 with an empty list. A confirmed email is not needed.
+
+Query parameters:
+
+| Parameter | Rule |
+|---|---|
+| `limit` | Whole number from 1 to 100. Default 50 |
+| `cursor` | The `nextCursor` of the previous page. Leave it out for the first page. Treat it as opaque text |
+
+Success: 200 with `application/json`.
+
+| Field | Type |
+|---|---|
+| `items` | list of items |
+| `nextCursor` | text, or `null` on the last page |
+
+Each item has `id`, `name`, `city`, `visibility` and `role` (the role of the caller, never `null` here).
+
+How the pages work: the server reads one row more than `limit`. If that extra row exists, `nextCursor` is the cursor of the last item of the page; if not, `nextCursor` is `null`, so a page that ends exactly at the last laundry has no cursor. The cursor holds only the id of the last item and the next page is every laundry with a larger id, so laundries added meanwhile do not move or repeat items already read. The same cursor works the same way for any account.
+
+| Status | `type` | When |
+|---|---|---|
+| 400 | `invalid-limit` | `limit` is below 1 or above 100 |
+| 400 | `invalid-cursor` | `cursor` is empty or is not a cursor of this API |
+| 400 | `bad-request` | `limit` is not a number |
+| 401 | `unauthorized` | No valid token |
+
+When both `limit` and `cursor` are wrong, the answer is `invalid-limit`.
+
+Example response:
+
+```
+200 OK
+
+{ "items": [ { "id": "0197c3a0-5b7e-7c2e-9f41-3a6d8b2c1e55", "name": "Campus Laundry", "city": "Warsaw", "visibility": "public", "role": "admin" } ], "nextCursor": null }
+```

@@ -1,0 +1,19 @@
+using Laundry.BuildingBlocks.Domain;
+
+namespace Laundry.Laundries.Application;
+
+public static class LaundryRequestErrors
+{
+    // Also the answer for a Private laundry the caller is not a member of. It must look the same.
+    public static readonly Error NotFound =
+        Error.NotFound("laundry-not-found", "The laundry was not found.");
+
+    public static readonly Error AdminRequired =
+        Error.Forbidden("laundry-admin-required", "Only an admin of the laundry can do this.");
+
+    public static readonly Error ConcurrentUpdate =
+        Error.Conflict("concurrent-update", "The laundry was changed by someone else. Read it again and retry.");
+
+    public static readonly Error TimeFormatInvalid =
+        Error.Validation("laundry-time-format-invalid", "A time must be written as HH:mm, for example 08:30.");
+}

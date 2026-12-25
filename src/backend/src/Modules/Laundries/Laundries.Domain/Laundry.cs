@@ -101,6 +101,10 @@ public sealed class Laundry
         return Result.Success();
     }
 
+    // The role of the account here, or null when it is not a member. Needs the members loaded.
+    public LaundryRole? RoleOf(AccountId accountId) =>
+        _memberships.Find(m => m.AccountId == accountId)?.Role;
+
     public Result<Membership> AddMember(AccountId accountId, LaundryRole role, DateTimeOffset now)
     {
         if (accountId.Value == Guid.Empty)
