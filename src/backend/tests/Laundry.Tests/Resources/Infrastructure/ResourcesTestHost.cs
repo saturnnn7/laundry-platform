@@ -45,7 +45,7 @@ internal sealed class ResourcesTestHost : IAsyncDisposable
 
     public void ValidateSeedOptions() => _ = _provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ResourcesSeedOptions>>().Value;
 
-    public async Task<List<(string DeviceId, Guid LocationId, string Kind, string Name)>> ListMachinesAsync()
+    public async Task<List<(string DeviceId, Guid LocationId, string Kind, string? Name)>> ListMachinesAsync()
     {
         using var scope = CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ResourcesDbContext>();

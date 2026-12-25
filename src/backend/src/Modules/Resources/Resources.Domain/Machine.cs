@@ -4,9 +4,9 @@ namespace Laundry.Resources.Domain;
 
 public sealed class Machine
 {
-    public const int NameMaxLength = 80;
+    public const int NameMaxLength = 40;
 
-    private Machine(MachineId id, Guid locationId, DeviceId deviceId, MachineKind kind, string name)
+    private Machine(MachineId id, Guid locationId, DeviceId deviceId, MachineKind kind, string? name)
     {
         Id = id;
         LocationId = locationId;
@@ -17,14 +17,15 @@ public sealed class Machine
 
     public MachineId Id { get; }
 
-    // A plain id until the Laundries module exists.
+    // The id of the laundry that owns the machine.
     public Guid LocationId { get; }
 
     public DeviceId DeviceId { get; }
 
     public MachineKind Kind { get; private set; }
 
-    public string Name { get; }
+    // Null when the machine has no name.
+    public string? Name { get; private set; }
 
     public static Result<Machine> Create(Guid locationId, DeviceId deviceId, MachineKind kind, string? name)
     {
@@ -40,13 +41,26 @@ public sealed class Machine
             return KindInvalid;
         }
 
-        var trimmed = name?.Trim();
-        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > NameMaxLength)
+        var normalized = NormalizeName(name);
+        if (normalized.IsFailure)
         {
-            return Error.Validation("machine-name-invalid", $"The machine name must have 1 to {NameMaxLength} characters.");
+            return normalized.Error;
         }
 
-        return new Machine(MachineId.New(), locationId, deviceId, kind, trimmed);
+        return new Machine(MachineId.New(), locationId, deviceId, kind, normalized.Value);
+    }
+
+    // Blank text removes the name.
+    public Result Rename(string? name)
+    {
+        var normalized = NormalizeName(name);
+        if (normalized.IsFailure)
+        {
+            return Result.Failure(normalized.Error);
+        }
+
+        Name = normalized.Value;
+        return Result.Success();
     }
 
     public Result ChangeKind(MachineKind kind)
@@ -58,6 +72,25 @@ public sealed class Machine
 
         Kind = kind;
         return Result.Success();
+    }
+
+    // The name is trimmed. Blank means no name (null). At most NameMaxLength characters, no control characters.
+    private static Result<string?> NormalizeName(string? name)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return Result.Success<string?>(null);
+        }
+
+        if (trimmed.Length > NameMaxLength || trimmed.Any(char.IsControl))
+        {
+            return Error.Validation(
+                "machine-name-invalid",
+                $"The machine name must have at most {NameMaxLength} characters and no control characters.");
+        }
+
+        return trimmed;
     }
 
     private static readonly Error KindInvalid =

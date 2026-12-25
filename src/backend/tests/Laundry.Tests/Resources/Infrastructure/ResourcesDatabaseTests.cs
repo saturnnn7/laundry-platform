@@ -4,6 +4,8 @@ using Laundry.Resources.Infrastructure;
 using Laundry.Resources.Infrastructure.Persistence;
 using Laundry.Tests.Identity.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -55,9 +57,73 @@ public class ResourcesDatabaseTests(PostgresFixture postgres)
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("SELECT \"MigrationId\" FROM resources.\"__EFMigrationsHistory\"", connection);
-        var migrationId = Assert.IsType<string>(await command.ExecuteScalarAsync());
-        Assert.EndsWith("_InitialResources", migrationId, StringComparison.Ordinal);
+        await using var command = new NpgsqlCommand("SELECT \"MigrationId\" FROM resources.\"__EFMigrationsHistory\" ORDER BY \"MigrationId\"", connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var migrationIds = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            migrationIds.Add(reader.GetString(0));
+        }
+
+        Assert.Equal(2, migrationIds.Count);
+        Assert.EndsWith("_InitialResources", migrationIds[0], StringComparison.Ordinal);
+        Assert.EndsWith("_NullableMachineName", migrationIds[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Migrate_MakesTheNameColumnNullable_SoARowWithoutANameIsValid()
+    {
+        var connectionString = await postgres.CreateDatabaseAsync();
+        await using var provider = BuildProvider(connectionString);
+        await MigrateAsync(provider);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using (var insert = new NpgsqlCommand(
+            "INSERT INTO resources.machines (\"Id\", \"LocationId\", \"DeviceId\", \"Kind\") VALUES (@id, @location, 'no-name-01', 'Washer')",
+            connection))
+        {
+            insert.Parameters.AddWithValue("id", Guid.NewGuid());
+            insert.Parameters.AddWithValue("location", Location);
+            Assert.Equal(1, await insert.ExecuteNonQueryAsync());
+        }
+
+        await using var scope = provider.CreateAsyncScope();
+        var machine = await scope.ServiceProvider.GetRequiredService<IMachineRepository>()
+            .FindByDeviceIdAsync(DeviceId.Create("no-name-01").Value, CancellationToken.None);
+        Assert.NotNull(machine);
+        Assert.Null(machine.Name);
+    }
+
+    [Fact]
+    public async Task Migrate_FromTheFirstMigration_KeepsTheNamesOfExistingRows()
+    {
+        var connectionString = await postgres.CreateDatabaseAsync();
+        await using var provider = BuildProvider(connectionString);
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var migrator = scope.ServiceProvider.GetRequiredService<ResourcesDbContext>().GetService<IMigrator>();
+            await migrator.MigrateAsync("20261202220135_InitialResources");
+        }
+
+        await using (var connection = new NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await using var insert = new NpgsqlCommand(
+                "INSERT INTO resources.machines (\"Id\", \"LocationId\", \"DeviceId\", \"Kind\", \"Name\") VALUES (@id, @location, 'old-row-01', 'Dryer', 'Old name')",
+                connection);
+            insert.Parameters.AddWithValue("id", Guid.NewGuid());
+            insert.Parameters.AddWithValue("location", Location);
+            await insert.ExecuteNonQueryAsync();
+        }
+
+        await MigrateAsync(provider);
+
+        await using var checkScope = provider.CreateAsyncScope();
+        var machine = await checkScope.ServiceProvider.GetRequiredService<IMachineRepository>()
+            .FindByDeviceIdAsync(DeviceId.Create("old-row-01").Value, CancellationToken.None);
+        Assert.Equal("Old name", machine!.Name);
+        Assert.Equal(MachineKind.Dryer, machine.Kind);
     }
 
     [Fact]

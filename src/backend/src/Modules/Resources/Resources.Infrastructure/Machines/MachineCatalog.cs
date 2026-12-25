@@ -56,5 +56,5 @@ internal sealed class MachineCatalog(ResourcesDbContext context) : IMachineCatal
             _ => throw new InvalidOperationException($"Unknown machine kind {row.Kind}."),
         });
 
-    private sealed record Row(MachineId Id, Guid LocationId, DeviceId DeviceId, string Name, DomainKind Kind);
+    private sealed record Row(MachineId Id, Guid LocationId, DeviceId DeviceId, string? Name, DomainKind Kind);
 }

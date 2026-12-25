@@ -8,7 +8,7 @@ public sealed record MachineStatusView(
     Guid MachineId,
     Guid LocationId,
     string DeviceId,
-    string Name,
+    string? Name,
     MachineKind Kind,
     bool Online,
     CycleState CycleState,
