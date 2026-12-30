@@ -413,8 +413,8 @@ broken. Always go through a file.
 ```powershell
 # The compose file gets the name compose.yaml, so plain docker compose commands find it
 scp -i $key infra/compose/compose.cloud.yaml "${remote}:/opt/laundry/compose.yaml"
-# Broker settings and access rules, the Caddyfile, and the SQL scripts
-scp -i $key -r infra/compose/mosquitto infra/compose/caddy infra/compose/sql "${remote}:/opt/laundry/"
+# Broker settings and access rules, and the Caddyfile
+scp -i $key -r infra/compose/mosquitto infra/compose/caddy "${remote}:/opt/laundry/"
 ```
 
 Do this again after any change in these files.
@@ -449,64 +449,228 @@ Both URLs answer 200. The last command must print the line "Connected to the bro
 to 3 topics" and the migration lines. Swagger is at `https://$domain/swagger`; its requests must
 use https.
 
-### 10. Demo machines
+### 10. Demo laundry (run once)
 
-The backend accepts telemetry only from machines it knows, and there are no routes to create them
-yet. This script inserts `sim-0001` to `sim-0004`. It is temporary: P-BE-08 adds the machine routes
-and replaces it. See `sql/README.md` for what it does.
+The demo is built through the API: an account, a laundry, four machines and two programs. The
+backend accepts telemetry only from machines it knows, so the machines must exist before the
+simulator starts. Run this step once.
+
+You need `$domain` (see the variables above) and the open mail tunnel from "Mail", because the
+account must confirm its email before it can create a laundry. Every call below uses this base
+address:
 
 ```powershell
-# Run the script in one transaction inside the postgres container; running it again changes nothing
-ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U laundry -d laundry -v ON_ERROR_STOP=1 < sql/demo-machines.sql"
-# Expected: 4 rows, sim-0001 to sim-0004, kind Washer
-ssh -i $key $remote "cd /opt/laundry && docker compose exec -T postgres psql -U laundry -d laundry -c 'SELECT \`"DeviceId\`", \`"Kind\`" FROM resources.machines ORDER BY \`"DeviceId\`"'"
+$api = "https://$domain/api/v1"
 ```
 
-### 11. Demo
+#### a. The demo account
 
-Register and log in. `Read-Host` asks for the values, so no password is typed in a command line or
-saved in the history. The password needs 10 to 128 characters. The account can log in before its
-email is confirmed; to confirm it, see "Mail" and "Auth checks".
+`Read-Host` asks for the values, so no password is typed in a command line or saved in the
+history. The password needs 10 to 128 characters. The email can be any address that looks right, for
+example `demo@example.test`: nothing is delivered, the mail goes to the catcher.
 
 ```powershell
 # Ask for the email and the password
-$email = Read-Host "Email"
+$email = Read-Host "Email of the demo account"
 $sec = Read-Host "Password" -AsSecureString
 # Works in Windows PowerShell 5.1 and in PowerShell 7 (-AsPlainText exists only in 7)
 $pw = [System.Net.NetworkCredential]::new("", $sec).Password
-# Register
-$body = @{ email = $email; password = $pw } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri "https://$domain/api/v1/auth/register" -ContentType "application/json" -Body $body
-# Log in and keep the access token in a variable
-$token = (Invoke-RestMethod -Method Post -Uri "https://$domain/api/v1/auth/login" -ContentType "application/json" -Body $body).accessToken
+$cred = @{ email = $email; password = $pw } | ConvertTo-Json
+# Register: 201, the answer shows emailConfirmed False
+Invoke-RestMethod -Method Post -Uri "$api/auth/register" -ContentType "application/json" -Body $cred
+# Open the inbox, open the newest mail and click the link in it
+Start-Process "http://localhost:18025"
+# Wait until the link was clicked; the browser shows emailConfirmed true
+Read-Host "Press Enter after you clicked the link"
+# Log in and keep the access token in a variable (it is valid for 60 minutes)
+$token = (Invoke-RestMethod -Method Post -Uri "$api/auth/login" -ContentType "application/json" -Body $cred).accessToken
 $auth = @{ Authorization = "Bearer $token" }
-# The location id of the demo machines (from sql/README.md)
-$loc = "0f1e2d3c-4b5a-4968-8777-665544332211"
+# Forget the password; the check must print True
+$pw = $null
+$cred = $null
+(Invoke-RestMethod -Uri "$api/me" -Headers $auth).emailConfirmed
 ```
 
-Start the simulator in a second PowerShell window from the repo root. A fresh `--seed` gives a
-new run. The simulator needs `uv` (see `src/simulator/README.md`) and the device certificates from
-step 3 in `certs\`. The host must be the DuckDNS name, which is in the broker certificate.
+If the last line prints `False`, the link was not opened yet. If the laundry call below answers 403
+`email-not-confirmed`, the same is true: click the link, then send the call again. The token
+works at once, with no new login.
+
+#### b. The laundry
+
+```powershell
+# Create the laundry; the account becomes its Admin (201)
+$body = @{ name = "Demo Laundry"; city = "Poznan"; timeZone = "Europe/Warsaw"; currency = "PLN"; opensAt = "06:00"; closesAt = "23:00"; visibility = "public" } | ConvertTo-Json
+$laundry = Invoke-RestMethod -Method Post -Uri "$api/laundries" -Headers $auth -ContentType "application/json" -Body $body
+# Keep its id; the next steps and the simulator use it
+$loc = $laundry.id
+"laundry id: $loc"
+```
+
+#### c. The machines
+
+Every machine has a name. An older image cannot read a machine without one (see "Rollback").
+
+```powershell
+# sim-0001 to sim-0004, kind washer, named Washer 1 to Washer 4 (201 each)
+foreach ($n in 1..4) {
+    $body = @{ deviceId = ("sim-{0:D4}" -f $n); kind = "washer"; name = "Washer $n" } | ConvertTo-Json
+    $m = Invoke-RestMethod -Method Post -Uri "$api/laundries/$loc/machines" -Headers $auth -ContentType "application/json" -Body $body
+    "$($m.deviceId) $($m.name)"
+}
+```
+
+#### d. The programs
+
+```powershell
+# Two washer programs (201 each): key, name and minutes of the cycle
+$programs = @(
+    @{ key = "cotton-40"; kind = "washer"; name = "Cotton 40"; minutes = 95 },
+    @{ key = "quick-30"; kind = "washer"; name = "Quick 30"; minutes = 30 }
+)
+foreach ($p in $programs) {
+    $r = Invoke-RestMethod -Method Post -Uri "$api/laundries/$loc/programs" -Headers $auth -ContentType "application/json" -Body ($p | ConvertTo-Json)
+    "$($r.key) $($r.name) $($r.minutes)"
+}
+```
+
+#### e. Check
+
+```powershell
+# Expected: 4 machines, all online False and cycleState unknown until the simulator runs
+(Invoke-RestMethod -Uri "$api/locations/$loc/machines" -Headers $auth).items | Format-Table deviceId, name, kind, online, cycleState
+# Expected: 2 programs
+(Invoke-RestMethod -Uri "$api/laundries/$loc/programs" -Headers $auth).items | Format-Table key, kind, name, minutes
+```
+
+A second run of this step creates a second laundry named "Demo Laundry" (a laundry name is not
+unique), and every machine call is refused with 409 `device-id-taken`, because a device id belongs
+to one machine on the whole platform. The demo below picks the laundry that has machines.
+
+### 11. Demo
+
+Repeatable any time. It needs the stack from steps 1 to 10, the device certificates from step 3 in
+`certs\`, and `uv` (see `src/simulator/README.md`). Nothing here uses `ssh`, so the mail tunnel is
+not needed.
+
+#### a. Log in and find the laundry
+
+Use the first window, with the variables set (a new window starts empty). The laundry id is not
+fixed: it is read from the laundries of the account by the name "Demo Laundry".
+
+```powershell
+$api = "https://$domain/api/v1"
+# Ask for the email and the password of the demo account
+$email = Read-Host "Email of the demo account"
+$sec = Read-Host "Password" -AsSecureString
+$pw = [System.Net.NetworkCredential]::new("", $sec).Password
+$cred = @{ email = $email; password = $pw } | ConvertTo-Json
+# Log in and keep the access token in a variable (it is valid for 60 minutes)
+$token = (Invoke-RestMethod -Method Post -Uri "$api/auth/login" -ContentType "application/json" -Body $cred).accessToken
+$auth = @{ Authorization = "Bearer $token" }
+$pw = $null
+$cred = $null
+# The laundries of this account called "Demo Laundry"; the one with machines is the demo
+$mine = @((Invoke-RestMethod -Uri "$api/laundries/mine?limit=100" -Headers $auth).items | Where-Object { $_.name -eq "Demo Laundry" })
+$loc = $null
+foreach ($l in $mine) {
+    if (@((Invoke-RestMethod -Uri "$api/locations/$($l.id)/machines" -Headers $auth).items).Count -gt 0) { $loc = $l.id; break }
+}
+if (-not $loc) { throw "No Demo Laundry with machines. Run step 10 first." }
+"laundry id: $loc"
+```
+
+#### b. The simulator
+
+Open a second PowerShell window at the repo root and start the simulator. Paste the laundry id
+printed in the first window when it asks. A fresh `--seed` gives a new run. The host must be the
+DuckDNS name, which is in the broker certificate. The machines are washers, so the kind is
+`washer`; with `--kind dryer` the backend drops the messages. At most 4 devices: `sim-0005` and up
+are unknown.
 
 ```powershell
 $domain = "laundry-platform.duckdns.org"
-$loc = "0f1e2d3c-4b5a-4968-8777-665544332211"
+$loc = Read-Host "Laundry id from the first window"
 $seed = Get-Random -Maximum 100000
 Set-Location src/simulator
-uv run laundry-sim run wash-cycle --devices 4 --seed $seed --host $domain --location-id $loc --cert-dir ../../certs
+uv run laundry-sim run wash-cycle --devices 4 --kind washer --speed 5 --seed $seed --host $domain --port 8883 --location-id $loc --cert-dir ../../certs
 ```
+
+#### c. Watch the machines
 
 In the first window, read the machines every 5 seconds. Stop the loop with Ctrl+C.
 
 ```powershell
-while ($true) { Invoke-RestMethod -Uri "https://$domain/api/v1/locations/$loc/machines" -Headers $auth | ConvertTo-Json -Depth 5; Start-Sleep -Seconds 5 }
+while ($true) { Get-Date -Format "HH:mm:ss"; (Invoke-RestMethod -Uri "$api/locations/$loc/machines" -Headers $auth).items | Format-Table deviceId, name, online, cycleState; Start-Sleep -Seconds 5 }
 ```
 
-The four machines show the state the simulator reports. Now stop the simulator with Ctrl+C in the
-second window. After about 40 seconds without messages the machines go offline.
+After a few seconds the four machines show `online` True and the state the simulator reports.
+If the loop answers 401, the token has expired: repeat step a.
 
-If the machines route answers 403 or 404, check the response body: the account may need its email
-confirmed, or the route may need another role. Report it; do not change the stack on the VM.
+#### d. Visibility check
+
+A second account sees the laundry only while it is public. The account gets a generated email and a
+generated password. They are never printed and the email is never confirmed: reading a public
+laundry does not need a confirmed email. Each run leaves one more unconfirmed account in the
+database. Only status codes and counts are printed. Run it in the first window, with the simulator
+running or not.
+
+```powershell
+# Generated email and password (32 characters without look-alike letters, 24 chosen)
+$chars = 'abcdefghijkmnpqrstuvwxyz23456789'
+$mail2 = "viewer-$(Get-Random -Maximum 1000000)@example.test"
+$pw2 = -join (1..24 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+$cred2 = @{ email = $mail2; password = $pw2 } | ConvertTo-Json
+# Register and log in; nothing is printed
+$null = Invoke-RestMethod -Method Post -Uri "$api/auth/register" -ContentType "application/json" -Body $cred2
+$token2 = (Invoke-RestMethod -Method Post -Uri "$api/auth/login" -ContentType "application/json" -Body $cred2).accessToken
+$auth2 = @{ Authorization = "Bearer $token2" }
+$pw2 = $null
+$cred2 = $null
+# What the second account gets from the machines route: the status code, and the count when it is 200
+function Get-MachineStatus {
+    param([hashtable]$Headers)
+    try {
+        $r = Invoke-WebRequest -Uri "$api/locations/$loc/machines" -Headers $Headers -UseBasicParsing
+        "status $([int]$r.StatusCode), machines $(@(($r.Content | ConvertFrom-Json).items).Count)"
+    }
+    catch {
+        "status $([int]$_.Exception.Response.StatusCode)"
+    }
+}
+# The owner changes the visibility; it prints the status code of the PATCH
+function Set-LaundryVisibility {
+    param([string]$Value)
+    $r = Invoke-WebRequest -Method Patch -Uri "$api/laundries/$loc" -Headers $auth -ContentType "application/json" -Body (@{ visibility = $Value } | ConvertTo-Json) -UseBasicParsing
+    "owner sets $Value, status $([int]$r.StatusCode)"
+}
+```
+
+Now run the four steps in order. The expected output is in the comments.
+
+```powershell
+# Public: status 200, machines 4
+Get-MachineStatus $auth2
+# status 200
+Set-LaundryVisibility "private"
+# Private, and the second account is not a member: status 404
+Get-MachineStatus $auth2
+# status 200
+Set-LaundryVisibility "public"
+# Public again: status 200, machines 4
+Get-MachineStatus $auth2
+```
+
+If the owner call answers 403 or 404, `$loc` is not a laundry of this account: run step a again.
+If you stopped half way, run `Set-LaundryVisibility "public"` so the laundry is public again.
+
+#### e. Stop
+
+Stop the simulator with Ctrl+C in the second window. After about 40 seconds without messages the
+machines go offline. Run the loop from step c again in the first window to see it: `online` becomes
+False and `cycleState` becomes `unknown`.
+
+If a route answers 403 or 404, read the `type` in the response body and compare it with
+`docs/api/rest-endpoints.md`. Report it; do not change the stack on the VM.
 
 ## Update
 
@@ -528,7 +692,7 @@ ssh -i $key $remote "docker load -i /tmp/$tar && rm /tmp/$tar"
 Remove-Item "$env:TEMP\$tar"
 # 2. Copy the files that changed FIRST: the compose file, the Caddyfile and the broker files (as in step 7)
 scp -i $key infra/compose/compose.cloud.yaml "${remote}:/opt/laundry/compose.yaml"
-scp -i $key -r infra/compose/mosquitto infra/compose/caddy infra/compose/sql "${remote}:/opt/laundry/"
+scp -i $key -r infra/compose/mosquitto infra/compose/caddy "${remote}:/opt/laundry/"
 # 3. Point .env at the new tag
 ssh -i $key $remote "sed -i 's/^BACKEND_TAG=.*/BACKEND_TAG=$tag/' /opt/laundry/.env"
 # 4a. Only the image changed: recreate what changed
@@ -596,6 +760,20 @@ running only as long as you must, and put the new image back as soon as you can.
 version changed the schema in another way, the older image may not start. Remove old images only on
 purpose, with `docker rmi laundry-backend:TAG` for one tag.
 
+An image from before the laundries work is a special case. The database is not rolled back, so
+the laundries, memberships, machines and programs made in step 10 stay in it. Such an image:
+
+- ignores the new schema: the `laundries` schema and the table `resources.programs` stay unused,
+  and it has no route to create or read a laundry, a machine or a program;
+- has no laundry access check: its machine read routes do not look at the visibility or the members
+  of a laundry, so a private laundry is no longer hidden;
+- needs every machine to have a name: the migration `NullableMachineName` made the column
+  `resources.machines.Name` nullable, and the older code cannot read a machine without a name. This
+  is why step 10 names all four machines. A machine registered without a name breaks the machine
+  routes of such an image.
+
+Go back to a newer image as soon as you can.
+
 ## Logs
 
 ```powershell
@@ -657,9 +835,21 @@ ssh -i $key $remote "cd /opt/laundry && docker compose ps --format '{{.Service}}
 ssh -i $key $remote "docker network inspect laundry_default --format '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}} {{.IPRange}}{{end}}'"
 # 4. The members of the network: mailpit must be at 172.30.0.10
 ssh -i $key $remote "docker network inspect laundry_default --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{println}}{{end}}'"
-# 5. Migration lines and the broker connection (the first start of this version also shows AddRefreshTokens)
+# 5. Migration lines and the broker connection
 ssh -i $key $remote "cd /opt/laundry && docker compose logs --no-color backend | grep -i -E 'migration|Connected to the broker and subscribed to 3 topics'"
 ```
+
+The log of the first start after a deploy that brings new migrations shows one line per migration
+that was applied, in the form `Applying migration '<name>'`. A start with nothing new shows only the
+"Migrations for the ... schema are applied." lines. The migrations of this version, by module:
+
+| Module | Migration | Expected on the first start of this version |
+|---|---|---|
+| identity | `20261222225323_AddRefreshTokens` | `Applying migration '20261222225323_AddRefreshTokens'`, if the database is older than the refresh tokens |
+| laundries | `20261223134000_InitialLaundries` | `Applying migration '20261223134000_InitialLaundries'` and `Migrations for the laundries schema are applied.` |
+| laundries | `20261223135905_AddLaundriesTables` | `Applying migration '20261223135905_AddLaundriesTables'` |
+| resources | `20261225210905_NullableMachineName` | `Applying migration '20261225210905_NullableMachineName'` |
+| resources | `20261225220201_AddPrograms` | `Applying migration '20261225220201_AddPrograms'` and `Migrations for the resources schema are applied.` |
 
 The Data Protection keys must survive a recreated backend container. List the key file, recreate
 only the backend, and list again. The file name and the time must be the same both times:
