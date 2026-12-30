@@ -467,7 +467,7 @@ $api = "https://$domain/api/v1"
 
 `Read-Host` asks for the values, so no password is typed in a command line or saved in the
 history. The password needs 10 to 128 characters. The email can be any address that looks right, for
-example `demo@example.test`: nothing is delivered, the mail goes to the catcher.
+example `demo@example.test`: nothing is delivered, the mail goes to the catcher. Run each `Read-Host` line on its own: a pasted block can feed its next line into the prompt.
 
 ```powershell
 # Ask for the email and the password
@@ -764,7 +764,7 @@ An image from before the laundries work is a special case. The database is not r
 the laundries, memberships, machines and programs made in step 10 stay in it. Such an image:
 
 - ignores the new schema: the `laundries` schema and the table `resources.programs` stay unused,
-  and it has no route to create or read a laundry, a machine or a program;
+  and it has no laundry or program routes and none to register a machine;
 - has no laundry access check: its machine read routes do not look at the visibility or the members
   of a laundry, so a private laundry is no longer hidden;
 - needs every machine to have a name: the migration `NullableMachineName` made the column
